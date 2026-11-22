@@ -4,7 +4,7 @@
 
 ## Free online classroom noise meter (https://keepquiet.app/)
 
-The free online noise meter on the homepage works on Chromebook, Windows, Mac and iPad in a current browser (Chrome, Edge, Safari or Firefox); it needs a microphone. Press play, allow the microphone, put it on the big screen (fullscreen button); a cat reacts in three steps (happy → sad, ears down → ears covered) while the scene changes from a park to a street to an airport. A speedometer-style dial or a colour bar shows the level; a sensitivity slider and a microphone selector (for smart boards) are built in.
+The free online noise meter on the homepage works on Chromebook, Windows, Mac and iPad in a current browser (Chrome, Edge, Safari or Firefox); it needs a microphone. Press Start, allow the microphone, put it on the big screen (fullscreen button); a cat reacts in three steps (happy → sad, ears down → ears covered) while the scene changes from a park to a street to an airport. A speedometer-style dial or a colour bar shows the level; a sensitivity slider and a microphone selector (for smart boards) are built in.
 
 - Free, no ads, no sign-up, no time limit.
 - Privacy: Audio never leaves your device — sound is analysed in the browser, nothing is recorded, stored or sent. Page views and clicks are counted anonymously (TelemetryDeck, no cookies), never sound.

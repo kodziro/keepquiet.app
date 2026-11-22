@@ -76,7 +76,7 @@
       <button class="nm-sheet-close" aria-label="Close timer settings">×</button>   ← same grey round × as the settings sheet, same corner
       <h3 class="nm-h">Timer</h3>
       <div class="nm-tchips" role="radiogroup" aria-label="Minutes"><button class="nm-tchip" role="radio" aria-checked="true" data-min="5">5 min</button> …1, 2, 3, 5, 10, 15, 20, 30 (4-column grid; arrow keys move and select)</div>
-      <label class="nm-tcustom">Custom <input class="nm-tinput" type="number" min="1" max="90" placeholder="45" aria-describedby="nm-timer-hint"> min</label>
+      <label class="nm-tcustom">Custom <input class="nm-tinput" type="number" min="1" max="90" placeholder="e.g. 45" aria-describedby="nm-timer-hint"> min</label>
       <p class="nm-thint" id="nm-timer-hint">1–90 minutes</p>
       <button class="nm-pill nm-tsave">Save</button>   ← disabled while Custom is out of 1–90; Save = set the timer, close, focus back on the Timer button
       <button class="nm-tremove" hidden>Remove timer</button>   ← text link under Save, only while a timer exists: same as the pill's ✕, closes the sheet
@@ -1394,7 +1394,7 @@
     timerInput = document.createElement('input');
     timerInput.type = 'number'; timerInput.className = 'nm-tinput';
     timerInput.min = '1'; timerInput.max = String(TIMER_MAX_MIN); timerInput.step = '1';
-    timerInput.placeholder = '45';
+    timerInput.placeholder = 'e.g. 45';
     timerInput.setAttribute('inputmode', 'numeric');
     timerInput.setAttribute('aria-label', 'Custom length in minutes, 1 to ' + TIMER_MAX_MIN);
     timerInput.setAttribute('aria-describedby', 'nm-timer-hint');
