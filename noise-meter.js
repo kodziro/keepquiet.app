@@ -155,7 +155,7 @@
   var LS_TIMER = 'kq-nm-timer-seconds';
   var TIMER_PRESETS = [1, 2, 3, 5, 10, 15, 20, 30], TIMER_MAX_MIN = 90, TIMER_DEFAULT = 300;   // minutes / seconds
   var FREE_UNTIL = '';               // e.g. '2026-12-31': all characters and backgrounds free until then (UNLOCK-PLAN § 2.11); '' = off
-  var UNLOCK_V = '20261123a';        // ?v= of unlock.js — bump with every change to unlock.js
+  var UNLOCK_V = '20261123b';        // ?v= of unlock.js — bump with every change to unlock.js
   var STYLE_FACES = true;            // three faces of locked characters in the Style pill for visitors without a key; false = the 🎨 for everyone (one deploy switches it off)
 
   // Names are used ONLY in alt / aria-label text, never as visible labels.
@@ -652,13 +652,30 @@
     signal('visit', { nth: nth, daysSinceFirst: days, entry: entry });
   }
 
-  /* ---------- pro-view: once per page load when #pro-card is ≥ 50 % visible ---------- */
+  /* ---------- pro-view {via}: once per page load when #pro-card is ≥ 50 % visible ---------- */
+  // via (2026-11-23) = how the visitor got to the pricing section: "nav" = a link to #pricing on this page (header,
+  // phone menu) pressed in the last 5 s; "dialog" = the offer dialog's "See what's included ↓" in the last 5 s
+  // (unlock.js calls api.pricingJump); "hash" = the page was opened with #pricing in its URL (a link on another page)
+  // and the card shows within 8 s; everything else = "scroll".
+  var PRICING_JUMP_MS = 5000, PRICING_HASH_MS = 8000;
+  var pricingJump = null, pricingHashAtLoad = location.hash === '#pricing', pageT0 = Date.now();
+  function notePricingJump(via) { pricingJump = { via: via, t: Date.now() }; }
+  function proViewVia() {
+    var now = Date.now();
+    if (pricingJump && now - pricingJump.t <= PRICING_JUMP_MS) return pricingJump.via;
+    if (pricingHashAtLoad && now - pageT0 <= PRICING_HASH_MS) return 'hash';
+    return 'scroll';
+  }
   function watchProCard() {
     var card = document.getElementById('pro-card');
     if (!card || !('IntersectionObserver' in window)) return;
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href$="#pricing"]') : null;
+      if (a) notePricingJump('nav');
+    }, true);
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (en) {
-        if (en.isIntersecting && en.intersectionRatio >= 0.5) { signal('pro-view', {}); io.disconnect(); }
+        if (en.isIntersecting && en.intersectionRatio >= 0.5) { signal('pro-view', { via: proViewVia() }); io.disconnect(); }
       });
     }, { threshold: [0.5] });
     io.observe(card);
@@ -1212,6 +1229,7 @@
       if (b) { try { b.focus({ preventScroll: true }); } catch (e) { try { b.focus(); } catch (x) {} } }
     },
     isPanelOpen: function () { return root.classList.contains('is-panel-open'); },
+    pricingJump: function () { notePricingJump('dialog'); },   // the dialog's "See what's included ↓" was pressed (pro-view {via})
     isFullscreen: function () { return expanded || isFullscreen(); },   // the dialog hides its "See what's included" link then
     pauseForRedirect: function () {                       // before location.assign(Stripe)
       if (running) stop('', 'checkout');

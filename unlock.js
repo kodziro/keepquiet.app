@@ -575,6 +575,7 @@ export default function init(api) {
       const b = smallBtn(variant, S.seeIncluded);
       b.addEventListener('click', () => {
         closeDialog();
+        if (api.pricingJump) api.pricingJump();   // pro-view {via:"dialog"}
         try { pricing.scrollIntoView({ behavior: api.reducedMotion ? 'auto' : 'smooth', block: 'start' }); } catch (e) { pricing.scrollIntoView(); }
       });
       links.appendChild(b);
