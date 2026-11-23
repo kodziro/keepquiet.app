@@ -71,24 +71,54 @@ html{scroll-padding-top:72px}
 .hero-proof{margin-top:18px;font-size:.95rem;color:var(--ink-soft)}
 .hero-proof strong{color:var(--ink)}
 
-/* Pricing section (UNLOCK-PLAN § 3.4): "what's included" list + price card (#pro-card, pro-view signal; unlock.js
-   rewrites [data-kq-actions] to "✓ Unlocked · Manage" once a key is stored) */
-.pricing{padding:56px 0 24px}
-.pricing-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:44px;align-items:start}
-.pricing-sub{color:var(--ink-soft);margin-top:10px}
-.pricing-h3{margin:22px 0 12px;font-size:1.05rem}
-.pricing-list{list-style:none;display:grid;gap:10px}
-.pricing-list li{position:relative;padding-left:32px}
-.pricing-list li::before{content:"✓";position:absolute;left:0;top:.15em;width:22px;height:22px;border-radius:50%;background:rgba(47,164,110,.16);color:var(--quiet);font-weight:800;font-size:.85rem;display:flex;align-items:center;justify-content:center}
-.price-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:30px 26px;box-shadow:var(--shadow);text-align:center}
-.price-name{font-family:var(--font-display);font-weight:600;font-size:1.1rem;color:var(--ink-soft)}
-.price-amount{font-family:var(--font-display);font-weight:600;font-size:3.2rem;line-height:1.1;margin-top:4px}
-.price-term{color:var(--ink-soft);margin:2px 0 20px}
-.price-actions .btn{display:flex;width:100%;justify-content:center}
-.price-actions .btn.ghost{margin-top:10px}
+/* Pricing section (UNLOCK-PLAN § 3.4; rebuilt 2026-11-23): two plan cards, Free and Full set, each with its pictures
+   (1 + 1 against 8 + 5), a short list and one action. The Full-set card is #pro-card (pro-view signal; unlock.js
+   rewrites [data-kq-actions] to "✓ Unlocked · Manage" once a key is stored). Wide screens: the section fills the
+   window under the header. */
+.pricing{padding:56px 0 40px}
+.pricing-head{text-align:center;max-width:46rem;margin:0 auto 24px}
+.pricing-sub{color:var(--ink-soft);margin-top:10px;font-size:1.08rem}
+.plans{display:grid;grid-template-columns:1fr 1.2fr;gap:24px;align-items:stretch;max-width:60rem;margin:0 auto}
+.plan{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px 26px}
+.plan.price-card{border:2px solid #4DA3FF;box-shadow:var(--shadow)}
+.plan-name{font-size:1.15rem;color:var(--ink-soft)}
+.price-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;margin:0 0 14px}
+.price-amount{font-family:var(--font-display);font-weight:600;font-size:2.7rem;line-height:1.15}
+.price-term{color:var(--ink-soft)}
+.plan-pics{display:grid;gap:8px;margin:0 0 18px}
+.plan-row{display:grid;grid-template-columns:repeat(8,minmax(0,48px));gap:6px}
+.plan:not(.price-card) .plan-row{grid-template-columns:repeat(2,48px)}
+.plan-pic{display:block;aspect-ratio:1;border-radius:12px;background:#EEF3F8;overflow:hidden}
+.plan-pic picture{display:block;width:100%;height:100%}
+.plan-pic img{width:100%;height:100%;max-width:none;object-fit:contain}
+.plan-scenes .plan-pic img,.plan-scene img{object-fit:cover;object-position:50% 60%}
+.pricing-list{list-style:none;display:grid;gap:7px;margin:0 0 20px}
+.pricing-list li{position:relative;padding-left:32px;line-height:1.45}
+.pricing-list li::before{content:"✓";position:absolute;left:0;top:.1em;width:22px;height:22px;border-radius:50%;background:rgba(47,164,110,.16);color:var(--quiet);font-weight:800;font-size:.85rem;display:flex;align-items:center;justify-content:center}
+.plan-actions,.price-actions{margin-top:auto}
+.plan-actions .btn,.price-actions .btn{display:flex;width:100%;justify-content:center}
+.plan-actions .btn{min-height:56px}
+.price-actions .btn.ghost{margin-top:6px;border:0;background:none;padding:.35rem 1rem;font-family:var(--font-body);font-weight:700;font-size:.92rem;text-decoration:underline;text-underline-offset:3px;min-height:44px}
+.price-actions .btn.ghost:hover{background:rgba(30,42,68,.06);transform:none}
 .price-actions .btn:disabled{opacity:.55;cursor:default;transform:none}
 .price-actions .kq-status{margin-top:14px;font-size:1.05rem}
-.price-fine{margin-top:16px;font-size:.82rem;line-height:1.5;color:var(--ink-soft)}
+.price-fine{max-width:60rem;margin:14px auto 0;font-size:.8rem;line-height:1.5;color:var(--ink-soft);text-align:center}
+@media(min-width:941px) and (min-height:700px){
+  .pricing{min-height:calc(100vh - 65px);min-height:calc(100svh - 65px);display:flex;align-items:center;padding:14px 0 18px}
+  .pricing-head{margin-bottom:18px}
+  .plan{padding:20px 26px}
+  .price-fine{margin-top:10px}
+  .pricing>.wrap{width:100%}
+}
+@media(min-width:941px) and (max-height:699px){   /* short laptops: the Unlock button stays on the first screen */
+  .pricing{padding:18px 0 24px}
+  .pricing-head{margin-bottom:14px}
+  .pricing-sub{display:none}
+  .plan{padding:18px 24px}
+  .price-line{margin-bottom:10px}
+  .plan-pics{margin-bottom:12px}
+  .pricing-list{margin-bottom:14px}
+}
 
 /* app section */
 .app-section .section-head{max-width:44rem}
@@ -200,12 +230,15 @@ section{padding:56px 0}
 
 /* responsive */
 @media(max-width:940px){
-  .pricing-grid{grid-template-columns:1fr;gap:28px}
+  .plans{grid-template-columns:1fr;max-width:34rem}
+  .plans .price-card{order:-1}
+  .price-fine{max-width:34rem}
   .shot{flex-basis:calc((100% - 32px)/3)}
   .guide-grid{grid-template-columns:repeat(2,1fr)}
   .steps{grid-template-columns:1fr}
   .foot-grid{grid-template-columns:1fr 1fr}
 }
+@media(max-width:480px){.plan{padding:20px 16px}}
 @media(max-width:600px){.site-nav{display:none}.nav-menu{display:block}.site-header .wrap{padding-top:7px;padding-bottom:7px}.site-header .brand{min-width:0;font-size:.9rem;line-height:1.15}}
 @media(max-width:560px){
   .shot{flex-basis:calc((100% - 16px)/2)}

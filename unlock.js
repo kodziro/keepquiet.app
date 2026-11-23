@@ -20,9 +20,9 @@
     The offer dialog links to it ("See what's included ↓") unless the stage is fullscreen / expanded
     or the page has no #pricing (tool-test.html).
   - Dialog (native <dialog>, showModal, top layer — above the phone sheet and the expanded stage):
-    a locked thumb → the offer (title, benefit line, thumb strip, the button, trust line, small print,
-    "See what's included ↓", the collapsed "Already unlocked? Restore" link — it expands the field —,
-    Questions); restore mode (panel link, ?k= results) opens the field expanded;
+    a locked thumb → the short offer (title, benefit line, 3 scenes, the button, trust line, small print, one row
+    of links: "See what's included ↓" and the collapsed "Already unlocked? Restore" — it expands the field and
+    the Questions line); restore mode (Restore links, ?k= results) shows only "Restore your unlock", the field and Questions;
     after a purchase or a restore → the short thank-you (key masked + Show/Copy, restore link + Copy,
     "sent to …" after a purchase, Help); every error and the cancel text are shown in the dialog.
     Purchase view only (?unlock= return, 2026-11-03): "All 8 characters and 5 backgrounds are yours." under the
@@ -58,18 +58,18 @@ const STRINGS = {
   support: 'support@keepquiet.app',   // buyer-facing unlock support (since 2026-11-09); the iOS app keeps its own address
 
   // offer (state A): panel button + caption, the locked-thumb dialog (conversion round 2026-11-03)
-  offerTitle: 'Unlock all 8 characters and 5 backgrounds',
-  offerBenefit: 'A new friend for every day — every character reacts to the noise level.',
-  offerStrip: 'All 8 characters and 5 backgrounds',   // aria-label of the dialog's thumb strip
-  offerFine: 'Web version — the iOS app is sold separately. {price} plus tax where applicable; the exact total is shown before you pay.',
+  offerTitle: '7 more friends, 4 more places',   // what the unlock adds, as the title (2026-11-23); the button below carries "Unlock all 8 characters + 5 backgrounds"
+  offerBenefit: 'All 8 characters and 5 backgrounds — each one reacts to the noise level.',
+  restoreTitle: 'Restore your unlock',   // the dialog opened by a Restore link or a ?k= result: no offer in it
+  offerFine: 'Charged by Link (Stripe). Plus tax where applicable; the exact total is shown before you pay. Web version only — the iOS app is sold separately.',   // short small print (2026-11-23); the long form lives in the pricing section
   legalTerms: 'Terms',      // → terms.html, new tab (end of the small print, 2026-11-06)
   legalPrivacy: 'Privacy',  // → privacy.html, new tab
   unlockLine1: 'Unlock all 8 characters + 5 backgrounds',   // the Unlock button, line 1 (bold) …
   unlockLine1Panel: 'Unlock all characters + backgrounds',   // … line 1 in the panel + sticky copy only (the full one wraps at the panel width)
   unlockLine2: '{price} one-time',                          // … line 2 (smaller); index.html #pro-card mirrors both
   unlockBusy: 'Opening the payment page…',
-  // trust line under the button (dialog; #pro-card mirrors it in index.html): [icon, text]
-  trust: [['check', 'One-time payment'], ['check', 'no subscription'], ['check', 'full refund within 14 days'], ['lock', 'secure checkout by Link (Stripe)'], ['bolt', 'unlocks instantly, key also emailed']],
+  // trust line under the button, [icon, text]: dialog, fallback card and #pro-card (hand-written copy in index.html); one line at the dialog's full width, two on phones
+  trust: [['check', 'No subscription'], ['check', '14-day full refund'], ['lock', 'Secure checkout']],
   caption: 'No subscription · instant access · web version',
   restoreEntry: 'Already unlocked? Restore',
   seeIncluded: 'See what’s included ↓',
@@ -77,6 +77,7 @@ const STRINGS = {
 
   // restore row (dialog)
   restoreLabel: 'Already unlocked? Enter your license key or the email you paid with',
+  restoreLabelOnly: 'Enter your license key or the email you paid with',   // under the title "Restore your unlock"
   restorePlaceholder: 'License key or email',
   restore: 'Restore',
   restoreBusy: 'Checking…',
@@ -362,10 +363,9 @@ export default function init(api) {
   }
   const ICONS = {   // 14 px inline icons for the trust line (stroke = currentColor)
     check: '<path d="M3 8.5l3 3 7-7"/>',
-    lock: '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
-    bolt: '<path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/>'
+    lock: '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>'
   };
-  function trustLine(variant) {   // "✓ One-time payment · ✓ no subscription · ✓ full refund within 14 days · 🔒 secure checkout … · ⚡ unlocks instantly …"
+  function trustLine(variant) {   // "✓ No subscription · ✓ 14-day full refund · 🔒 Secure checkout"
     const n = el('p', dark(variant) ? 'nm-unlock-trust' : 'kq-trust');
     S.trust.forEach((t) => {
       const it = el('span', 'kq-trust-item');
@@ -542,43 +542,51 @@ export default function init(api) {
     n.textContent = text;
     return n;
   }
-  // the locked-thumb dialog (2026-11-03): title, benefit line, the tapped item in 3 states (2026-11-21), thumb strip, the button, trust line, small print,
-  // "See what's included ↓", status slot, restore (collapsed link in the dialog unless restore mode), Questions
+  // the offer (short form since 2026-11-23): title, benefit line, the 3 scenes (thumb dialog only, 2026-11-21), the button, a one-line
+  // trust line, small print, status slot, then one row of quiet links: "See what's included ↓" (→ the pricing section, which carries
+  // the comparison, all pictures and the long small print) and "Already unlocked? Restore" (expands the restore band and the Questions
+  // line in place). A dialog opened to restore shows no offer at all. The fallback card (panel variant, browsers without <dialog>)
+  // has no restore mode of its own, so it always shows the offer with the restore band open.
   function renderOffer(host, variant) {
+    const dlgView = variant === 'dialog';
+    if (dlgView && state.restoreOpen && state.openHow !== 'thumb') {   // opened to restore (a Restore link, a ?k= result): no offer, the field first
+      host.appendChild(title(variant, S.restoreTitle));
+      host.appendChild(msgLine(variant, 'main'));
+      renderRestore(host, variant, S.restoreLabelOnly);
+      host.appendChild(lineWithMail('kq-quiet', S.questions));
+      return;
+    }
     host.appendChild(title(variant, S.offerTitle));
     host.appendChild(p(dark(variant) ? '' : 'kq-lead', S.offerBenefit));
-    if (variant === 'dialog' && state.openHow === 'thumb' && api.itemStates) {   // 3 small scenes, quiet → loud: the cat on the tapped (or first paid) background (2026-11-21)
+    if (dlgView && state.openHow === 'thumb' && api.itemStates) {   // 3 small scenes, quiet → loud: the tapped character on the first paid background, or the cat on the tapped background
       const states = api.itemStates(state.item);
       if (states) host.appendChild(states);
     }
-    if (variant === 'dialog' && api.thumbStrip) {   // all 13 thumbs, unlocked look, lazy (the panel fallback has the real grids next to it)
-      const strip = api.thumbStrip();
-      if (strip) { strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', S.offerStrip); host.appendChild(strip); }
-    }
     host.appendChild(primary(variant, state.openedFrom));
     host.appendChild(trustLine(variant));
-    const fine = p(dark(variant) ? 'nm-unlock-first' : 'kq-fine', fill(S.offerFine));
+    const fine = p(dark(variant) ? 'nm-unlock-first' : 'kq-fine', S.offerFine);
     fine.append(' ', legalLink('terms.html', S.legalTerms), ' · ', legalLink('privacy.html', S.legalPrivacy));
     host.appendChild(fine);
+    host.appendChild(msgLine(variant, 'main'));
+    const collapsed = dlgView && !state.restoreOpen && !state.msgs.restore;
     const pricing = document.getElementById('pricing');
-    if (variant === 'dialog' && pricing && !(api.isFullscreen && api.isFullscreen())) {   // not in fullscreen / expanded mode, not on tool-test.html
-      const see = p('kq-see');
+    const links = p('kq-links');
+    if (dlgView && pricing && !(api.isFullscreen && api.isFullscreen())) {   // not in fullscreen / expanded mode, not on tool-test.html
       const b = smallBtn(variant, S.seeIncluded);
       b.addEventListener('click', () => {
         closeDialog();
         try { pricing.scrollIntoView({ behavior: api.reducedMotion ? 'auto' : 'smooth', block: 'start' }); } catch (e) { pricing.scrollIntoView(); }
       });
-      see.appendChild(b);
-      host.appendChild(see);
+      links.appendChild(b);
     }
-    host.appendChild(msgLine(variant, 'main'));
-    if (variant === 'dialog' && !state.restoreOpen && !state.msgs.restore) renderRestoreToggle(host);
-    else renderRestore(host, variant);
+    if (collapsed) links.appendChild(restoreToggle(host));
+    if (links.firstChild) host.appendChild(links);
+    if (collapsed) return;
+    renderRestore(host, variant);
     host.appendChild(lineWithMail(dark(variant) ? 'nm-unlock-first' : 'kq-quiet', S.questions));
   }
   // collapsed restore: one text link; pressing it expands the field + Restore in place and focuses the field
-  function renderRestoreToggle(host) {
-    const n = p('kq-restore-toggle');
+  function restoreToggle(host) {
     const b = smallBtn('dialog', S.restoreEntry);
     b.setAttribute('aria-expanded', 'false');
     b.addEventListener('click', () => {
@@ -587,8 +595,7 @@ export default function init(api) {
       const i = host.querySelector('input');
       if (i) focusNoScroll(i);
     });
-    n.appendChild(b);
-    host.appendChild(n);
+    return b;
   }
   function renderPending(host, variant) {   // back from Stripe: /verify running or failed (Try again), key field for the email
     host.appendChild(title(variant, S.pendingTitle));
@@ -601,11 +608,11 @@ export default function init(api) {
     renderRestore(host, variant);
     host.appendChild(lineWithMail(dark(variant) ? 'nm-unlock-first' : 'kq-quiet', S.questions));
   }
-  function renderRestore(host, variant) {
+  function renderRestore(host, variant, label) {
     const d = dark(variant);
     const box = el('div', d ? 'nm-unlock-restore' : 'kq-restore');
     const id = 'kq-restore-' + variant;
-    const lab = el('label', ''); lab.setAttribute('for', id); lab.textContent = S.restoreLabel;
+    const lab = el('label', ''); lab.setAttribute('for', id); lab.textContent = label || S.restoreLabel;
     box.appendChild(lab);
     const row = el('div', d ? 'nm-unlock-row' : 'kq-row');
     const input = document.createElement('input');

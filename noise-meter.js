@@ -155,7 +155,7 @@
   var LS_TIMER = 'kq-nm-timer-seconds';
   var TIMER_PRESETS = [1, 2, 3, 5, 10, 15, 20, 30], TIMER_MAX_MIN = 90, TIMER_DEFAULT = 300;   // minutes / seconds
   var FREE_UNTIL = '';               // e.g. '2026-12-31': all characters and backgrounds free until then (UNLOCK-PLAN § 2.11); '' = off
-  var UNLOCK_V = '20261121d';        // ?v= of unlock.js — bump with every change to unlock.js
+  var UNLOCK_V = '20261123a';        // ?v= of unlock.js — bump with every change to unlock.js
   var STYLE_FACES = true;            // three faces of locked characters in the Style pill for visitors without a key; false = the 🎨 for everyone (one deploy switches it off)
 
   // Names are used ONLY in alt / aria-label text, never as visible labels.
@@ -889,6 +889,7 @@
   // panel-open {by: style|pause|other}: once per page load, the first time the panel / phone sheet becomes visible.
   // by = who asked for this applyPanel(): the Style pill, a pause (stop()), anything else (unlock.js, a closed timer sheet)
   var panelOpenSent = false, panelBy = 'other';
+  var warmAsked = false, warmKeep = [], warmHooked = false;   // warmOffer(): once per page load; the Image objects are kept until they have loaded or failed
   function focusPanelClose() { if (panelCloseBtn) { try { panelCloseBtn.focus({ preventScroll: true }); } catch (e) {} } }
   // Style: open the panel in the current state; the top-right row hides while it is open, so the focus moves to its ×
   function openPanelByStyle() {
@@ -907,6 +908,13 @@
     var vis = (running ? panelWhileRunning : (everStarted || panelForced)) && !sheetClosed && !timerOpen;
     root.classList.toggle('is-panel-open', vis);
     if (vis && !panelOpenSent) { panelOpenSent = true; signal('panel-open', { by: panelBy }); }
+    // the offer dialog's pictures, before a locked thumb is tapped: at once when the visitor asked for the panel (Style);
+    // a panel that opened by itself (pause) waits for the first pointer / touch / focus inside it
+    if (vis && panelBy === 'style') warmOffer();
+    else if (vis && panel && !warmHooked) {
+      warmHooked = true;
+      ['pointerover', 'touchstart', 'focusin'].forEach(function (t) { panel.addEventListener(t, warmOffer, { once: true, passive: true }); });
+    }
     panelBy = 'other';
     if (panel) { panel.setAttribute('aria-hidden', vis ? 'false' : 'true'); try { panel.inert = !vis; } catch (e) {} }
     if (sheetResumeBtn) sheetResumeBtn.textContent = everStarted ? '\u25B6 Resume' : '\u25B6 Start';
@@ -1070,28 +1078,13 @@
     pic.querySelector('img').loading = 'lazy';
     return pic;
   }
-  // offer dialog (unlock.js, 2026-11-03): every character and background thumb, no lock badge, lazy-loaded; names as alt
-  function thumbStrip() {
-    var wrap = el('div', 'kq-strip');
-    [['char', CHARACTERS], ['scene', SCENES]].forEach(function (g) {
-      var row = el('div', 'kq-strip-row');
-      g[1].forEach(function (item) {
-        var cell = el('span', 'kq-strip-thumb');
-        var pic = thumbPicture(g[0], item);
-        pic.querySelector('img').alt = item.name;
-        cell.appendChild(pic);
-        row.appendChild(cell);
-      });
-      wrap.appendChild(row);
-    });
-    return wrap;
-  }
   // offer dialog (unlock.js, 2026-11-21): 3 small scenes, quiet → loud — what "reacts to the noise" means: each tile is
-  // a character state on the background level of the same step. The character is always the free one (the cat, JG
-  // 2026-11-21); the background is the tapped one, or the first paid background when a character was tapped. Built only
-  // when that dialog opens (no request before the tap): the 500 px character files over the scene files. itemId =
-  // "char-<id>" | "scene-<id>"; anything else → null. One image for screen readers (like the strip): role="img" +
-  // aria-label with both names and "quiet, getting loud, too loud"; the pictures' alt is empty. No visible text.
+  // a character state on the background level of the same step. A tapped character shows itself on the first paid
+  // background (JG 2026-11-23; until then always the cat); a tapped background shows the free character (the cat) on it.
+  // Built when that dialog opens: the 500 px character files over the scene files; the files most taps need are warmed
+  // up when the panel opens (warmOffer). itemId = "char-<id>" | "scene-<id>"; anything else → null. One image for
+  // screen readers: role="img" + aria-label with both names and "quiet, getting loud, too loud"; the pictures' alt is
+  // empty. No visible text.
   function firstPaid(list) { for (var i = 0; i < list.length; i++) if (!list[i].free) return list[i]; return list[0]; }   // list[0] only if a list had no paid item
   function itemStates(itemId) {
     var m = /^(char|scene)-([a-z]+)$/.exec(itemId || '');
@@ -1099,7 +1092,7 @@
     var list = m[1] === 'char' ? CHARACTERS : SCENES, item = null;
     for (var i = 0; i < list.length; i++) if (list[i].id === m[2]) item = list[i];
     if (!item) return null;
-    var chr = CHARACTERS[0], scene = m[1] === 'scene' ? item : firstPaid(SCENES);   // CHARACTERS[0] = the free character
+    var chr = m[1] === 'char' ? item : CHARACTERS[0], scene = m[1] === 'scene' ? item : firstPaid(SCENES);   // CHARACTERS[0] = the free character
     var wrap = el('div', 'kq-states');
     wrap.setAttribute('role', 'img');
     wrap.setAttribute('aria-label', scene.name + ', with the ' + chr.name.toLowerCase() + ': ' + LEVEL_TEXT.slice(1).join(', ').toLowerCase());   // "Beach, with the cat: quiet, getting loud, too loud"
@@ -1118,6 +1111,30 @@
       wrap.appendChild(cell);
     }
     return wrap;
+  }
+  // Warm-up for the offer dialog (2026-11-23): its tiles were still grey seconds after the tap. The first time the panel
+  // is used by a visitor without a key (opened by Style, or the first pointer / touch / focus in a panel that opened
+  // after a pause), the browser fetches the files most taps need — the 3 levels of the first
+  // paid background and the 3 states of the characters in the Style pill (STYLE_FACE_LIST) — so they come from the
+  // cache when a locked thumb is tapped. Primary files only (never a PNG / JPEG fallback), after the page is idle,
+  // not with Save-Data, once per page load. No request before the panel opens.
+  function offerWarmFiles() {
+    var out = [], scene = firstPaid(SCENES), n, k;
+    for (n = 1; n <= 3; n++) { k = fileKey(scene, n); out.push(ASSETS + 'scene/' + k + (JPEG_FIRST[k] ? '.jpg' : '.webp')); }
+    STYLE_FACE_LIST.forEach(function (f) {
+      for (var i = 0; i < CHARACTERS.length; i++) if (CHARACTERS[i].id === f[0] && !CHARACTERS[i].free) {
+        for (n = 1; n <= 3; n++) out.push(ASSETS + 'char/' + fileKey(CHARACTERS[i], n) + '-500.webp');
+      }
+    });
+    return out;
+  }
+  function warmOffer() {
+    if (warmAsked || !unlockActive() || isUnlocked()) return;
+    warmAsked = true;
+    var c = navigator.connection;
+    if (c && c.saveData) return;
+    var go = function () { offerWarmFiles().forEach(function (u) { var im = new Image(); im.decoding = 'async'; im.onload = im.onerror = function () { var i = warmKeep.indexOf(im); if (i >= 0) warmKeep.splice(i, 1); }; warmKeep.push(im); im.src = u; }); };
+    if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 300);
   }
   function fillGrid(grid, kind, items) {
     var unlocked = isUnlocked();
@@ -1180,8 +1197,8 @@
     isTestMode: isTestMode, reducedMotion: reducedMotion,
     freeUntil: FREE_UNTIL, freeWindow: freeWindow,
     mount: function () { return { line: unlockLine, card: interestCard, sticky: unlockSticky, scroller: panelBody }; },   // panel line, fallback card slot, sticky CTA slot, the panel's scroll area (IntersectionObserver root)
-    thumbStrip: thumbStrip,                               // the offer dialog's strip: all 8 + 5 thumbs, unlocked look, lazy
-    itemStates: itemStates,                               // the offer dialog's row: the cat on 3 background levels, quiet → loud
+    itemStates: itemStates,                               // the offer dialog's row: 3 tiles, quiet → loud (tapped character, or the cat on the tapped background)
+    offerWarmFiles: offerWarmFiles,                       // what the first panel open fetches ahead for that row (tests)
     itemIds: CHARACTERS.map(function (c) { return 'char-' + c.id; }).concat(SCENES.map(function (s) { return 'scene-' + s.id; })),   // the fixed list for {item} in unlock.js signals
     placeLine: placeUnlockLine,                           // true = unlocked row at the panel's end (small, muted)
     scrollPanelTo: scrollPanelTo,
