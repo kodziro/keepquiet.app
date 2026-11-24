@@ -16,8 +16,8 @@
   - Privacy: audio never leaves the device — sound is analysed in the
     browser, nothing is recorded, stored or sent. The only network calls are
     TelemetryDeck counts (tool-start, tool-session, tool-minutes, visit, pro-view, pro-click,
-    setting-change, mic-error, mic-switch, fullscreen, feedback, feedback-shown, timer-set, timer-start, timer-done,
-    timer-cancel) with no audio, no IDs and no free text — every value is a bucketed string. Every signal also
+    setting-change, mic-error, mic-switch, fullscreen, timer-set, timer-start, timer-done, timer-cancel, about-shown,
+    about-place, about-help, about-dismiss) with no audio, no IDs and no free text — every value is a bucketed string. Every signal also
     carries device (desktop|chromebook|tablet|phone) and inapp (yes|no); known bots send nothing.
   - AudioContext is created and resumed only inside the first play click (iPad Safari;
     ensureAudioContext()). AGC / noise suppression / echo cancellation are off so the meter
@@ -150,7 +150,7 @@
   var NEEDLE_MIN = -100, NEEDLE_MAX = 100;   // degrees, matches the arc in the SVG
   var STEP_POS = [0, 20, 57, 88];    // reduced motion: one fixed position per level
   var LS_SENS = 'kq-nm-sensitivity', LS_MIC = 'kq-nm-mic', LS_IND = 'kq-nm-indicator', LS_FEEDBACK = 'kq-feedback', LS_FS_HINT = 'kq-fs-hint';
-  var LS_VISITS = 'kq-visits', LS_FIRST = 'kq-first-seen';
+  var LS_VISITS = 'kq-visits', LS_FIRST = 'kq-first-seen', LS_ABOUT = 'kq-about';
   var LS_LICENSE = 'kq-license', LS_DEV = 'kq-dev';
   var LS_TIMER = 'kq-nm-timer-seconds';
   var TIMER_PRESETS = [1, 2, 3, 5, 10, 15, 20, 30], TIMER_MAX_MIN = 90, TIMER_DEFAULT = 300;   // minutes / seconds
@@ -539,7 +539,7 @@
       attachStream(s);
       running = true; everStarted = true;
       panelWhileRunning = false;   // Resume with the panel open: the panel hides like after any start
-      removeFeedback();
+      removeAbout();
       smoothed = 0;
       sessionStart = Date.now(); sessionReported = false; sessionCount += 1;
       startMilestones();
@@ -551,7 +551,8 @@
       fillMicList();
       requestWakeLock();
       onMeterStart();   // a set or paused quiet-time timer starts counting
-      signal('tool-start', { character: current.character, scene: current.scene, indicator: indicatorKind, afterError: micErrors ? 'yes' : 'no' });
+      signal('tool-start', { character: current.character, scene: current.scene, indicator: indicatorKind, afterError: micErrors ? 'yes' : 'no',
+        back: returning ? 'yes' : 'no', about: aboutShown ? 'shown' : 'none' });
       rafId = requestAnimationFrame(tick);
     }).catch(function (err) {
       setBusy(false);
@@ -564,7 +565,6 @@
   // reason = an error text for the message line (the microphone ended), else empty;
   // end = why the session ends, for tool-session {end}: pause (default) | leave | mic-ended | timer | checkout
   function stop(reason, end) {
-    var sessionMs = sessionStart ? Date.now() - sessionStart : 0;
     end = end || 'pause';
     reportSession(end);
     clearInterval(milestoneTimer); milestoneTimer = 0;
@@ -578,7 +578,6 @@
     if (ctx && ctx.state === 'running') ctx.suspend().catch(function () {});
     setPlayState(false);
     applyPanel();
-    if (!reason && (end === 'pause' || end === 'timer')) maybeFeedback(sessionMs);   // only after a real pause (or the timer's 0:00): never when the page closes or goes to checkout
     setBusy(false);
     smoothed = 0;
     showState(1);
@@ -647,7 +646,9 @@
       var first = parseInt(localStorage.getItem(LS_FIRST), 10) || 0;
       if (!first) { first = Date.now(); localStorage.setItem(LS_FIRST, String(first)); }
       nth = visitBucket(n);
-      days = daysBucket(Math.floor((Date.now() - first) / 86400000));
+      var d = Math.floor((Date.now() - first) / 86400000);
+      days = daysBucket(d);
+      returning = n >= 2 && d >= 1;   // a real comeback: not a reload or a Stripe return on the first day
     } catch (e) { /* storage blocked: counts as a first visit */ }
     signal('visit', { nth: nth, daysSinceFirst: days, entry: entry });
   }
@@ -807,7 +808,7 @@
   /* ---------- controls: fullscreen button, settings panel, mic row ---------- */
   // Panel (bouncyballs-style): translucent dark panel over the right of the scene (bottom sheet under
   // 700 px). Visible whenever the meter is stopped or paused, hidden while running. No toggle button.
-  var fsBtn, fsText, styleBtn, panel, panelBody, sheetClosed = false, sheetResumeBtn, interestCard, unlockLine, legend, charGrid, sceneGrid, feedbackLine, feedbackTimer = 0;
+  var fsBtn, fsText, styleBtn, panel, panelBody, sheetClosed = false, sheetResumeBtn, interestCard, unlockLine, legend, charGrid, sceneGrid;
   var micSelects = [], sensSlider, sensDefaultBtn;
 
   function el(tag, cls, html) {
@@ -1051,42 +1052,147 @@
   function updateSensDefault() { if (sensDefaultBtn) sensDefaultBtn.hidden = (sensitivity === 1); }
   function sensBucket() { return sensitivity < 1 ? 'lower' : (sensitivity > 1 ? 'higher' : 'default'); }   // where the slider ended, against the default
 
-  /* ---------- feedback line: after a pause that ends a session of ≥ 2 min, at most once per 30 days ---------- */
-  var feedbackShownSent = false;
-  function feedbackRecent() {
-    try {
-      var v = JSON.parse(lsGet(LS_FEEDBACK) || 'null');
-      if (!v || !v.date) return false;
-      return (Date.now() - new Date(v.date).getTime()) < 30 * 86400000;
-    } catch (e) { return false; }
+  /* ---------- returning-visitor card (2026-11-24): one short question on the start screen ---------- */
+  // Replaces the feedback thumbs line in the panel (3 votes in 30 days). Who sees it: a browser on its 2nd+ page load AND
+  // at least 1 day after its first visit (kq-visits / kq-first-seen), no key stored, not a ?unlock= / ?k= load, storage
+  // works, not a bot. When: after the page is idle, once the stage is >= 50 % in view, only on the fresh start screen
+  // with no sheet or dialog open. localStorage kq-about {n, done, dismissed}: n = page loads on which the card really
+  // showed (at most ABOUT_MAX); an answer or the × ends it for good. START removes it (no signal).
+  // Step 1: where the meter is used; step 2: does it help (thumbs). Fixed values only, no text from the visitor.
+  // Signals: about-shown {load}, about-place {place}, about-help {vote, place}, about-dismiss {step}; tool-start carries
+  // back (returning browser) and about (shown | none on this page load).
+  var ABOUT_MAX = 2, aboutCard = null, aboutShown = false, returning = false, aboutTimer = 0, aboutLive = null;
+  var ABOUT_PLACES = [['classroom', 'In my classroom'], ['home', 'At home with kids'], ['therapy', 'Therapy / sensory'], ['other', 'Somewhere else']];
+  function aboutState() { try { return JSON.parse(localStorage.getItem(LS_ABOUT) || 'null') || {}; } catch (e) { return null; } }
+  function aboutSave(st) { try { localStorage.setItem(LS_ABOUT, JSON.stringify(st)); } catch (e) {} }
+  function aboutEligible() {
+    if (BOT || !returning || window.__kqUnlock || lsGet(LS_LICENSE)) return false;
+    var st = aboutState();
+    return !!st && !st.done && !st.dismissed && (st.n || 0) < ABOUT_MAX;
   }
-  function removeFeedback() {
-    clearTimeout(feedbackTimer);
-    if (feedbackLine && feedbackLine.parentNode) feedbackLine.parentNode.removeChild(feedbackLine);
-    feedbackLine = null;
+  function aboutFreeScreen() {
+    return !everStarted && !running && !root.classList.contains('is-panel-open') && !root.classList.contains('is-timer-open') && !document.querySelector('dialog[open]');
   }
-  function maybeFeedback(sessionMs) {
-    if (!panel || sessionMs < 120000 || feedbackRecent() || feedbackLine) return;
-    var minutes = minutesBucket(sessionMs);
-    var today = new Date().toISOString().slice(0, 10);
-    feedbackLine = el('div', 'nm-feedback'); feedbackLine.setAttribute('role', 'group'); feedbackLine.setAttribute('aria-label', 'Feedback');
-    feedbackLine.appendChild(el('span', 'nm-fb-q', 'Was it useful today?'));
-    function vote(v) {
-      signal('feedback', { vote: v, minutes: minutes });
-      lsSet(LS_FEEDBACK, JSON.stringify({ vote: v, date: today }));
-      var thanks = el('span', 'nm-fb-q', 'Thanks!'); thanks.setAttribute('role', 'status');
-      feedbackLine.innerHTML = ''; feedbackLine.appendChild(thanks);
-      feedbackTimer = setTimeout(removeFeedback, 3000);
-    }
-    var up = button('nm-fb-btn', 'Yes, it was useful', '\uD83D\uDC4D'); up.addEventListener('click', function () { vote('up'); });
-    var down = button('nm-fb-btn', 'No, it was not useful', '\uD83D\uDC4E'); down.addEventListener('click', function () { vote('down'); });
-    var x = button('nm-fb-btn nm-fb-x', 'Dismiss', '\u00D7'); x.addEventListener('click', function () {
-      lsSet(LS_FEEDBACK, JSON.stringify({ dismissed: true, date: today }));
-      removeFeedback();
+  function removeAbout() {
+    clearTimeout(aboutTimer);
+    if (!aboutCard) return;
+    aboutLive = null;
+    window.removeEventListener('resize', aboutFit);
+    var hadFocus = aboutCard.contains(document.activeElement);
+    if (aboutCard.parentNode) aboutCard.parentNode.removeChild(aboutCard);
+    aboutCard = null;
+    if (hadFocus && startBtn && !running) { try { startBtn.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  function aboutDismiss(step) {
+    var st = aboutState() || {}; st.dismissed = true; aboutSave(st);
+    signal('about-dismiss', { step: step });
+    removeAbout();
+  }
+  function aboutSay(text) { if (aboutLive) aboutLive.textContent = text; }   // one live region kept from the start: screen readers announce each change
+  function aboutBody() {   // removes everything in the card except the live region
+    while (aboutCard.firstChild && aboutCard.firstChild !== aboutLive) aboutCard.removeChild(aboutCard.firstChild);
+  }
+  function rectsMeet(a, b) { return a.width > 0 && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
+  function aboutText(tag, cls, text) { var n = el(tag, cls); n.textContent = text; return n; }
+  function aboutHead(text, step) {
+    var h = el('div', 'nm-ask-head');
+    h.appendChild(aboutText('p', 'nm-ask-q', text));
+    var x = button('nm-ask-x', 'No thanks, close', '×');
+    x.addEventListener('click', function () { aboutDismiss(step); });
+    h.appendChild(x);
+    return h;
+  }
+  function focusFirst(box) { var b = box.querySelector('.nm-ask-opt'); if (b) { try { b.focus({ preventScroll: true }); } catch (e) {} } }
+  function aboutStep2(place, moveFocus) {
+    aboutBody();
+    aboutCard.setAttribute('data-step', '2');
+    aboutCard.insertBefore(aboutHead('Does the noise meter help you?', '2'), aboutLive);
+    aboutSay('Thank you. Next question: does the noise meter help you?');
+    var row = el('div', 'nm-ask-opts nm-ask-votes');
+    [['up', 'Yes, it helps', '👍'], ['down', 'Not really', '👎']].forEach(function (v) {
+      var b = button('nm-ask-opt nm-ask-vote', v[1]); b.textContent = v[2];
+      b.addEventListener('click', function () {
+        signal('about-help', { vote: v[0], place: place });
+        var had = aboutCard.contains(document.activeElement);
+        aboutBody();
+        aboutCard.setAttribute('data-step', 'done');
+        var t = aboutText('p', 'nm-ask-thanks', 'Thank you! This helps us make it better.');
+        t.setAttribute('aria-hidden', 'true');
+        aboutCard.insertBefore(t, aboutLive);
+        aboutSay('Thank you! This helps us make it better.');
+        if (had) { aboutCard.tabIndex = -1; try { aboutCard.focus({ preventScroll: true }); } catch (e) {} }
+        aboutTimer = setTimeout(removeAbout, 2500);
+      });
+      row.appendChild(b);
     });
-    feedbackLine.appendChild(up); feedbackLine.appendChild(down); feedbackLine.appendChild(x);
-    panelBody.insertBefore(feedbackLine, panelBody.firstChild);
-    if (!feedbackShownSent) { feedbackShownSent = true; signal('feedback-shown', { minutes: minutes }); }   // once per page load
+    aboutCard.insertBefore(row, aboutLive);
+    if (moveFocus) focusFirst(aboutCard);
+  }
+  // phones: the card sits 8 px above the privacy line, whatever its height; returns false when the card would cover
+  // START, the top row or the Fullscreen button (a resize then removes a card that is already shown)
+  function aboutFit() {
+    if (!aboutCard) return false;
+    var overlay = aboutCard.parentNode, priv = root.querySelector('.nm-privacy');
+    if (overlay && priv) {
+      var ob = overlay.getBoundingClientRect(), pb = priv.getBoundingClientRect();
+      if (pb.height > 0 && ob.height > 0) aboutCard.style.setProperty('--nm-ask-bottom', Math.round(ob.bottom - pb.top + 8) + 'px');
+    }
+    var cr = aboutCard.getBoundingClientRect();
+    var blockers = [startBtn, root.querySelector('.nm-tr'), fsBtn].filter(Boolean);
+    var ok = !blockers.some(function (b) { return rectsMeet(cr, b.getBoundingClientRect()); });
+    if (!ok && aboutShown) removeAbout();
+    return ok;
+  }
+  function showAbout() {
+    if (aboutCard || aboutShown || !aboutEligible() || !aboutFreeScreen()) return;
+    var overlay = root.querySelector('.nm-overlay');
+    if (!overlay) return;
+    aboutCard = el('div', 'nm-ask'); aboutCard.setAttribute('role', 'group'); aboutCard.setAttribute('aria-label', 'Quick question');
+    aboutCard.setAttribute('data-step', '1');
+    aboutLive = el('span', 'sr-only'); aboutLive.setAttribute('role', 'status');
+    aboutCard.appendChild(aboutLive);
+    aboutCard.insertBefore(aboutHead('Quick question: where do you use this meter?', '1'), aboutLive);
+    aboutCard.addEventListener('keydown', function (e) {   // Escape = the ×
+      if (e.key !== 'Escape' && e.key !== 'Esc') return;
+      e.stopPropagation();
+      var step = aboutCard.getAttribute('data-step');
+      if (step === 'done') removeAbout(); else aboutDismiss(step);
+    });
+    var grid = el('div', 'nm-ask-opts');
+    ABOUT_PLACES.forEach(function (p) {
+      var b = button('nm-ask-opt'); b.textContent = p[1];
+      b.addEventListener('click', function () {
+        var s2 = aboutState() || {}; s2.done = true; aboutSave(s2);
+        signal('about-place', { place: p[0] });
+        aboutStep2(p[0], aboutCard.contains(document.activeElement));
+      });
+      grid.appendChild(b);
+    });
+    aboutCard.insertBefore(grid, aboutLive);
+    overlay.appendChild(aboutCard);
+    // never over START or the top row (small or zoomed screens): then not on this page load, and the load does not count
+    if (!aboutFit()) { overlay.removeChild(aboutCard); aboutCard = null; aboutLive = null; return; }
+    window.addEventListener('resize', aboutFit);   // a turned phone or a resized window: measured again; if it no longer fits it goes, without a signal
+    var st = aboutState(); st.n = (st.n || 0) + 1; aboutSave(st);
+    aboutShown = true;
+    signal('about-shown', { load: String(st.n) });
+  }
+  function scheduleAbout() {
+    if (!aboutEligible()) return;
+    var whenVisible = function () {
+      if (!stage || !('IntersectionObserver' in window)) { showAbout(); return; }
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting && en.intersectionRatio >= 0.5) { io.disconnect(); showAbout(); }
+        });
+      }, { threshold: [0.5] });
+      io.observe(stage);
+    };
+    var idle = function () {
+      if (window.requestIdleCallback) window.requestIdleCallback(whenVisible, { timeout: 3000 });
+      else setTimeout(whenVisible, 1500);
+    };
+    if (document.readyState === 'complete') idle(); else window.addEventListener('load', idle);
   }
 
   function thumbPicture(kind, item) {
@@ -1629,6 +1735,8 @@
   measureAbove();
   root.classList.add('is-ready');
   reportVisit();
+  lsDel(LS_FEEDBACK);   // the feedback thumbs line was removed 2026-11-24: its old note is not kept
+  scheduleAbout();
   watchProCard();
   if (unlockActive() && (window.__kqUnlock || lsGet(LS_LICENSE) || (document.body && document.body.hasAttribute('data-kq-unlock-gate')))) loadUnlock();
   window.addEventListener('pagehide', function () { if (running) stop('', 'leave'); });
