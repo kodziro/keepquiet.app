@@ -424,8 +424,15 @@
   // Microphone blocked (2026-11-21): one short instruction for the visitor's own browser instead of one sentence
   // for all of them. Web views of other apps (TikTok, the Google app …) often cannot use the microphone at all.
   var OPEN_IN_BROWSER = 'This app\u2019s built-in browser may block the microphone. Open keepquiet.app in your browser (Safari, Chrome, Edge or Firefox), then press \u25B6 Start.';
+  // 2026-11-27: (1) the web view of the ChatGPT app is not in the inAppBrowser() list (its user agent is not known), so a
+  // phone / tablet visitor who came from chatgpt.com gets the "inside another app" hint first; (2) a repeated press showed
+  // the same text again: on a phone or tablet the browser steps and the hint now alternate with every microphone error.
+  var MOBILE = DEVICE === 'phone' || DEVICE === 'tablet';
+  var FROM_CHATGPT = source() === 'chatgpt.com';
+  var INSIDE_APP = 'The microphone is blocked. If you see this page inside another app, open keepquiet.app in your browser (Safari, Chrome, Edge or Firefox) instead, then press \u25B6 Start.';
   function micBlockedText() {
     if (INAPP === 'yes') return OPEN_IN_BROWSER;
+    if (MOBILE && ((micErrors % 2 === 1) !== FROM_CHATGPT)) return INSIDE_APP;   // micErrors = the errors before this one
     var again = ' Then press \u25B6 again.';
     var ios = /iPhone|iPod|iPad/.test(UA) || (DEVICE === 'tablet' && /Macintosh/.test(UA));
     if (ios && /CriOS|FxiOS|EdgiOS/.test(UA)) return 'The microphone is blocked. Tap the icon at the left of the address bar \u2192 Microphone \u2192 Allow, or open the Settings app, choose this browser and switch Microphone on.' + again;
@@ -446,11 +453,17 @@
       }
       return { reason: 'permission-denied', text: micBlockedText() };
     }
-    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return { reason: 'no-mic', text: 'No microphone found. Plug one in or choose another device, then press \u25B6 again' + (DEVICE === 'desktop' || DEVICE === 'chromebook' ? ' \u2014 or open keepquiet.app on a phone or tablet.' : '.') };
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      // Windows: a microphone switched off in the privacy settings can look like "no microphone" to the browser (2026-11-27)
+      var plug = DEVICE === 'desktop' && /Windows/.test(UA)
+        ? 'No microphone found. Plug one in, or turn on microphone access in Windows Settings \u2192 Privacy & security \u2192 Microphone. Then press \u25B6 again'
+        : 'No microphone found. Plug one in or choose another device, then press \u25B6 again';
+      return { reason: 'no-mic', text: plug + (DEVICE === 'desktop' || DEVICE === 'chromebook' ? ' \u2014 or open keepquiet.app on a phone or tablet.' : '.') };
+    }
     if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return { reason: 'mic-busy', text: 'The microphone is in use by another app or tab. Close it and press \u25B6 again.' };
     if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') return { reason: 'mic-gone', text: 'The saved microphone is no longer available. Pick another one from the list.' };
     if (name === 'insecure') return { reason: 'insecure', text: 'The browser only allows the microphone on a secure (https) page.' };
-    if (name === 'unsupported') return { reason: 'unsupported', text: INAPP === 'yes' ? OPEN_IN_BROWSER : 'This browser cannot use the microphone. Try a current Chrome, Edge, Safari or Firefox.' };
+    if (name === 'unsupported') return { reason: 'unsupported', text: INAPP === 'yes' || (MOBILE && FROM_CHATGPT) ? OPEN_IN_BROWSER : 'This browser cannot use the microphone. Try a current Chrome, Edge, Safari or Firefox.' };
     return { reason: 'other', text: 'The microphone could not be started. Reload the page and try again.' };
   }
 
