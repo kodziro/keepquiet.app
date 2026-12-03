@@ -133,6 +133,14 @@
       reacts in 3 steps like cat/city (§ 5.0, art converted 2026-11-02).
     - FREE_UNTIL (ISO date; empty = off): while today < FREE_UNTIL every browser is unlocked,
       nothing is stored and no /checkout call is made (§ 2.11).
+
+  Free time (docs/free-time-brief.md, 2026-12-03): a browser without a key gets TRIAL_MINUTES of the full set, for
+  the lifetime of that browser. Three states: (1) free time left — every thumb can be selected, the paid ones carry
+  a clock mark, no pro-click, no offer; (2) the time reached 0:00 while the meter runs with a paid item — nothing
+  changes until the next pause; (3) used up — today's locks. It counts only while the meter runs with a paid
+  character or a paid scene. localStorage kq-trial = milliseconds used, kq-trial-end = "1" once the end happened.
+  Not where the unlock UI is off, not with a key, not inside a FREE_UNTIL window. isUnlocked() does NOT include the
+  free time (price card, panel line and unlock.js keep offering the unlock); canUsePaid() does.
 */
 (function () {
   'use strict';
@@ -153,9 +161,11 @@
   var LS_VISITS = 'kq-visits', LS_FIRST = 'kq-first-seen', LS_ABOUT = 'kq-about';
   var LS_LICENSE = 'kq-license', LS_DEV = 'kq-dev';
   var LS_TIMER = 'kq-nm-timer-seconds';
+  var LS_TRIAL = 'kq-trial', LS_TRIAL_END = 'kq-trial-end';
+  var TRIAL_MINUTES = 20;            // free time with the full set for a browser without a key (minutes of use); change it here only
   var TIMER_PRESETS = [1, 2, 3, 5, 10, 15, 20, 30], TIMER_MAX_MIN = 90, TIMER_DEFAULT = 300;   // minutes / seconds
   var FREE_UNTIL = '';               // e.g. '2026-12-31': all characters and backgrounds free until then (UNLOCK-PLAN § 2.11); '' = off
-  var UNLOCK_V = '20261123b';        // ?v= of unlock.js — bump with every change to unlock.js
+  var UNLOCK_V = '20261203c';        // ?v= of unlock.js — bump with every change to unlock.js
   var STYLE_FACES = true;            // three faces of locked characters in the Style pill for visitors without a key; false = the 🎨 for everyone (one deploy switches it off)
 
   // Names are used ONLY in alt / aria-label text, never as visible labels.
@@ -180,6 +190,7 @@
     full: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
     close: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     timer: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 2M9.5 2.5h5M12 2.5V6M18.6 7.2l1.4-1.4"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>',
     lock: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
     miniBar: '<svg viewBox="0 0 120 56" aria-hidden="true"><defs><linearGradient id="nm-gb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3ABF5A"/><stop offset=".45" stop-color="#F2D22B"/><stop offset=".72" stop-color="#F58A2A"/><stop offset="1" stop-color="#F0423B"/></linearGradient></defs><rect x="6" y="10" width="108" height="36" rx="10" fill="url(#nm-gb)"/><rect x="50" y="18" width="20" height="20" rx="4" fill="#fff" transform="rotate(45 60 28)"/></svg>',
     miniDial: '<svg viewBox="0 0 120 70" aria-hidden="true"><defs><linearGradient id="nm-gd" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3ABF5A"/><stop offset=".45" stop-color="#F2D22B"/><stop offset=".72" stop-color="#F58A2A"/><stop offset="1" stop-color="#F0423B"/></linearGradient></defs><path d="M20 58A42 42 0 1 1 100 58" fill="none" stroke="url(#nm-gd)" stroke-width="13" stroke-linecap="round"/><g transform="rotate(60 60 58)"><line x1="60" y1="58" x2="60" y2="30" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><path d="M60 22l-5 10h10z" fill="#fff"/><circle cx="60" cy="58" r="3.5" fill="#fff"/></g></svg>'
@@ -219,6 +230,219 @@
   function todayISO() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function freeWindow() { return !!FREE_UNTIL && todayISO() < FREE_UNTIL; }
   function isUnlocked() { return unlockActive() && (freeWindow() || !!lsGet(LS_LICENSE)); }
+
+  /* ---------- free time: TRIAL_MINUTES of the full set for a browser without a key ---------- */
+  // Counted like tool-minutes (a check every 5 s against the clock, a gap of more than 90 s = suspended page, left
+  // out), but for the lifetime of the browser: the stored number is read again before every add, so two tabs add
+  // into one number. Storage blocked → lsGet / lsSet keep it in memory: the free time then lasts for this page load.
+  var TRIAL_MS = TRIAL_MINUTES * 60000, TRIAL_GAP_MS = 90000;
+  var trialLast = 0;        // clock time of the last add while the free time is counting; 0 = not counting
+  var trialGrace = false;   // state 2: 0:00 was reached while the meter runs with a paid item — until the next pause
+  var trialTimer = 0;
+  function trialOn() { return unlockActive() && !freeWindow() && !lsGet(LS_LICENSE); }
+  function trialUsed() {    // a value that is not a number >= 0 counts as nothing used, and a clean value is written back
+    var raw = lsGet(LS_TRIAL);
+    if (raw === null) return 0;
+    var n = /^\d+(\.\d+)?$/.test(raw) ? parseFloat(raw) : NaN;
+    if (!isFinite(n)) { lsSet(LS_TRIAL, '0'); return 0; }
+    return n;
+  }
+  function trialLeftMs() { return Math.max(0, TRIAL_MS - trialUsed()); }
+  function canUsePaid() { return isUnlocked() || (trialOn() && (trialGrace || trialLeftMs() > 0)); }   // may a paid character / scene be on the meter?
+  function paidOn() { return !findItem(CHARACTERS, current.character).free || !findItem(SCENES, current.scene).free; }
+  var TRIAL_STEPS = [5, 10, 15, 20];   // trial-minutes {reached}: each step once per browser, when the stored number crosses it
+  var TRIAL_WARM_MS = 120000, trialWarmed = false;   // under 2 minutes left: the end dialog's pictures are fetched ahead
+  var trialItem = null;                // the paid item last on the meter: "char-<id>" (a paid character wins) or "scene-<id>"
+  function trialItemNow() {
+    if (!findItem(CHARACTERS, current.character).free) return 'char-' + current.character;
+    if (!findItem(SCENES, current.scene).free) return 'scene-' + current.scene;
+    return null;
+  }
+  // add the time since the last check, then decide whether the free time counts from now on.
+  // Signals: trial-start {item} (once per browser: the first time a paid item runs), trial-minutes {reached}
+  function trialTick() {
+    var now = Date.now();
+    if (trialLast) {
+      var delta = now - trialLast;
+      if (delta > 0 && delta <= TRIAL_GAP_MS) {
+        var before = trialUsed(), after = Math.min(TRIAL_MS, Math.round(before + delta));
+        lsSet(LS_TRIAL, String(after));
+        TRIAL_STEPS.forEach(function (m) { if (before < m * 60000 && after >= m * 60000) signal('trial-minutes', { reached: String(m) }); });
+      }
+    }
+    trialLast = 0;
+    if (!trialOn()) trialGrace = false;   // a key arrived (this tab or another one) in state 2: no end flow at the pause
+    if (running && trialOn() && paidOn()) {
+      trialItem = trialItemNow();
+      if (trialLeftMs() > 0) {
+        trialLast = now;
+        if (trialUsed() === 0) { lsSet(LS_TRIAL, '1'); signal('trial-start', { item: trialItem }); }   // "used > 0" = the free time has started (no third storage key)
+        else if (trialLeftMs() < TRIAL_WARM_MS) trialWarm();
+      } else trialGrace = true;                        // 0:00 while running: nothing changes until the next pause
+    }
+    updateTrialLine();
+  }
+  // trial-end {how: "pause" | "load"}: once per browser (kq-trial-end). true = this call was the one that counted
+  function trialEndOnce(how) {
+    if (lsGet(LS_TRIAL_END) === '1') return false;
+    lsSet(LS_TRIAL_END, '1');
+    signal('trial-end', { how: how });
+    return true;
+  }
+  function trialToFree() {   // back to the free set: cat + city on the meter, locks on the thumbs
+    selectItem('char', CHARACTERS[0].id); selectItem('scene', SCENES[0].id);
+    trialGrace = false;   // (a switch while the meter runs with the time used up would read as state 2)
+    refreshGrids();
+  }
+  // Start: the stored value is read again (another tab may have used the time up) — used up with a paid item
+  // selected → the free set, state 3, no dialog (it counts as the "load" case)
+  function trialOnStart() {
+    trialGrace = false;
+    if (trialOn() && paidOn() && trialLeftMs() <= 0) { trialEndOnce('load'); trialToFree(); }
+    trialTick();
+    clearInterval(trialTimer);
+    trialTimer = setInterval(trialTick, 5000);
+  }
+  // Pause (button, timer end, microphone ended, redirect to the checkout): the time up to now is added; after 0:00
+  // this pause is the end of the free time: the free set, the locks, trial-end {how:"pause"} and the end dialog — once
+  // per browser (a second tab gets the free set only). No dialog before the redirect to the checkout. Not when the
+  // page closes (end "leave"): the next load is state 3 and counts as "load".
+  function trialOnStop(end) {
+    clearInterval(trialTimer); trialTimer = 0;
+    trialLast = 0;
+    if (!trialOn()) trialGrace = false;
+    if (trialGrace && end !== 'leave') {
+      trialGrace = false;
+      var first = trialEndOnce('pause');
+      trialToFree();
+      warmOffer();   // the locks are back: the offer dialog's pictures
+      if (first && end !== 'checkout') trialEndDialog();
+    }
+    updateTrialLine();
+  }
+  // the end dialog (unlock.js showTrialEnd: dialog-open {from:"trial-end"}); a pause in a hidden tab waits until the
+  // tab is visible again
+  function trialEndDialog() {
+    var item = trialItem;
+    var open = function () { loadUnlock().then(function (ui) { if (ui && ui.showTrialEnd && !lsGet(LS_LICENSE)) ui.showTrialEnd(item); }); };
+    if (!document.hidden) { open(); return; }
+    var onVis = function () { if (document.hidden) return; document.removeEventListener('visibilitychange', onVis); open(); };
+    document.addEventListener('visibilitychange', onVis);
+  }
+  function trialWarm() {   // once per page load, primary files only, not with Save-Data
+    if (trialWarmed) return;
+    trialWarmed = true;
+    var c = navigator.connection;
+    if (c && c.saveData) return;
+    var files = itemWarmFiles(trialItem);
+    var go = function () { warmFiles(files); };
+    if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 300);
+  }
+  function trialParam() {   // tool-start {trial}: none (never used a paid item) | active | used | key | off (unlock UI off or FREE_UNTIL window)
+    if (!trialOn()) return unlockActive() && !freeWindow() && lsGet(LS_LICENSE) ? 'key' : 'off';
+    return trialUsed() === 0 ? 'none' : (trialLeftMs() > 0 ? 'active' : 'used');
+  }
+  // another tab changed the counter (or a key arrived there): thumbs and selection follow; a running meter keeps its
+  // picture until the pause (trialTick sets state 2)
+  // a page restored from the back/forward cache after it was left in state 2: the load rule (no dialog)
+  window.addEventListener('pageshow', function (e) {
+    if (!e || !e.persisted || running) return;
+    trialGrace = false;
+    if (trialOn() && trialLeftMs() <= 0) { trialEndOnce('load'); if (paidOn()) trialToFree(); else refreshGrids(); }
+    updateTrialLine();
+  });
+  window.addEventListener('storage', function (e) {
+    if (e && e.key && e.key !== LS_TRIAL && e.key !== LS_TRIAL_END && e.key !== LS_LICENSE) return;
+    if (running) { trialTick(); return; }
+    if (paidOn() && !canUsePaid()) trialToFree(); else refreshGrids();
+  });
+
+  /* ---------- free time: the countdown line (top row of the stage) and the panel caption ---------- */
+  // Shown while a paid character / scene is selected and time is left (counting only while the meter runs), and in
+  // state 2 ("Free trial of the full set ended") until the pause. Never over cat + city. It sits between Fullscreen and Timer + Style,
+  // 44 px high, in the widest form that fits the room: full text → short (clock, time, "Unlock") → time only → hidden
+  // (phones with the sheet open, a paused phone with the Fullscreen pill's text). No animation, no colour change.
+  // The button starts the checkout (unlock.js trialCheckout → unlock-click {from:"trial"}); its price comes from
+  // unlock.js (PRICE_LABEL) once that file is loaded. Not in the critical CSS, no image.
+  var trialLine = null, trialTime = null, trialBtnLong = null, trialLive = null, trialRight = null;
+  var trialCap = null, trialCapText = null, trialClock = 0, trialLabel = '', trialAsked = false;
+  function fmtLeft(ms) { var sec = Math.ceil(ms / 1000); return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2); }
+  function trialLeftNow() {   // the stored number minus the seconds since the last add
+    var left = trialLeftMs();
+    if (trialLast) { var d = Date.now() - trialLast; if (d > 0 && d <= TRIAL_GAP_MS) left -= d; }
+    return Math.max(0, left);
+  }
+  function buildTrialLine() {
+    trialLine = el('div', 'nm-trial'); trialLine.hidden = true; trialLine.setAttribute('role', 'group');
+    var text = el('span', 'nm-trial-text'); text.setAttribute('aria-hidden', 'true');
+    text.appendChild(el('span', 'nm-trial-ico', ICON.clock));
+    var count = el('span', 'nm-trial-count');
+    count.appendChild(el('span', 'nm-trial-long', 'Free trial of the full set: '));
+    trialTime = el('span', 'nm-trial-time', '');
+    count.appendChild(trialTime);
+    count.appendChild(el('span', 'nm-trial-long', ' left'));
+    var over = el('span', 'nm-trial-end');
+    over.appendChild(el('span', 'nm-trial-long', 'Free trial of the full set ended'));
+    over.appendChild(el('span', 'nm-trial-short', 'Ended'));
+    text.appendChild(count); text.appendChild(over);
+    var btn = button('nm-trial-btn', '', '');
+    trialBtnLong = el('span', 'nm-trial-long', 'Unlock all');
+    btn.appendChild(trialBtnLong);
+    btn.appendChild(el('span', 'nm-trial-short', 'Unlock'));
+    btn.addEventListener('click', function () { loadUnlock().then(function (ui) { if (ui && ui.trialCheckout) ui.trialCheckout(); }); });
+    trialLive = el('span', 'sr-only'); trialLive.setAttribute('aria-live', 'polite');
+    trialLine.appendChild(text); trialLine.appendChild(btn); trialLine.appendChild(trialLive);
+    stage.insertBefore(trialLine, trialRight);   // keyboard order as on screen: Fullscreen, this line, Timer, Style
+    try { new MutationObserver(function () { updateTrialLine(); }).observe(root, { attributes: true, attributeFilter: ['class'] }); } catch (e) {}   // panel, timer sheet, running, fullscreen: the room changes
+    window.addEventListener('resize', updateTrialLine);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(updateTrialLine).catch(function () {});
+  }
+  function updateTrialLine() {
+    if (!trialLine) return;
+    var on = trialOn(), over = trialGrace, want = on && paidOn() && (over || trialLeftMs() > 0);   // never over cat + city, also not in state 2
+    var left = trialLeftNow();
+    if (want && !over && trialLast && left <= 0) { trialTick(); return; }   // 0:00 between two checks: state 2 at once
+    if (trialLast && !trialClock) trialClock = setInterval(updateTrialLine, 1000);
+    if (!trialLast && trialClock) { clearInterval(trialClock); trialClock = 0; }
+    var t = fmtLeft(left);
+    if (trialCap) {   // panel caption: what the clock marks mean, and the time left (also over cat + city)
+      var capOn = on && (over || trialLeftMs() > 0);
+      trialCap.hidden = !capOn;
+      if (capOn) trialCapText.textContent = over ? 'Free trial ended' : 'Free trial \u2014 ' + t + ' left';
+    }
+    if (!want) { trialLine.hidden = true; trialLabel = ''; return; }
+    trialLine.classList.toggle('is-over', over);
+    trialTime.textContent = t;
+    var mins = Math.round(left / 60000);
+    var label = over ? 'Free trial ended' : 'Free trial of all characters and backgrounds: ' + (left < 60000 ? 'less than a minute' : 'about ' + mins + (mins === 1 ? ' minute' : ' minutes')) + ' left';
+    if (label !== trialLabel) {   // screen readers: the label moves once a minute; one polite announcement at the end
+      trialLabel = label;
+      trialLine.setAttribute('aria-label', label);
+      trialLive.textContent = over ? label : '';
+    }
+    if (unlockUI && unlockUI.trialLabel) trialBtnLong.textContent = unlockUI.trialLabel;
+    else if (!trialAsked) { trialAsked = true; loadUnlock().then(updateTrialLine); }
+    fitTrialLine();
+  }
+  function fitTrialLine() {
+    var sr = stage.getBoundingClientRect(), W = sr.width;
+    trialLine.hidden = false;
+    trialLine.classList.remove('is-short', 'is-mini');
+    if (!W || !fsBtn || !trialRight) return;   // no layout (tests): the full form
+    var sheet = root.classList.contains('is-panel-open') || root.classList.contains('is-timer-open');
+    if (sheet && W < 700) { trialLine.hidden = true; return; }   // the sheet covers the stage
+    var L = fsBtn.getBoundingClientRect().right - sr.left + 8;
+    var R = sheet ? W - Math.min(340, W * .85) - 12 : trialRight.getBoundingClientRect().left - sr.left - 8;
+    var forms = ['', 'is-short', 'is-mini'], w = 0, fit = false;
+    for (var i = 0; i < forms.length && !fit; i++) {
+      trialLine.classList.remove('is-short', 'is-mini');
+      if (forms[i]) trialLine.classList.add(forms[i]);
+      w = trialLine.offsetWidth;
+      fit = w <= R - L;
+    }
+    if (!fit) { trialLine.hidden = true; return; }
+    trialLine.style.left = Math.round(Math.max(L, Math.min(W / 2 - w / 2, R - w))) + 'px';   // the stage's centre when it fits there
+  }
 
   /* ---------- TelemetryDeck (same SDK + request as assets/appstore-click.js) ---------- */
   var APP_ID = '43A2ECAF-E4DA-4440-B847-7A1FCE01600C';
@@ -353,8 +577,11 @@
   }
   // switch character or background (unlocked items): rebuild that layer for the current state, the other states follow lazily
   function selectItem(kind, id) {
-    if (kind === 'char') { if (current.character === id) return false; current.character = id; charsBox.innerHTML = ''; }
-    else { if (current.scene === id) return false; current.scene = id; scenesBox.innerHTML = ''; }
+    if ((kind === 'char' ? current.character : current.scene) === id) return false;
+    trialTick();   // free time: the old selection is counted up to this moment
+    if (kind === 'char') { current.character = id; charsBox.innerHTML = ''; }
+    else { current.scene = id; scenesBox.innerHTML = ''; }
+    trialTick();   // … and the new one decides whether it counts from now on
     var state = current.state;
     current.state = 0;
     showState(state);
@@ -556,6 +783,7 @@
       smoothed = 0;
       sessionStart = Date.now(); sessionReported = false; sessionCount += 1;
       startMilestones();
+      trialOnStart();
       setPlayState(true);
       applyPanel();
       setBusy(false);
@@ -565,7 +793,7 @@
       requestWakeLock();
       onMeterStart();   // a set or paused quiet-time timer starts counting
       signal('tool-start', { character: current.character, scene: current.scene, indicator: indicatorKind, afterError: micErrors ? 'yes' : 'no',
-        back: returning ? 'yes' : 'no', about: aboutShown ? 'shown' : 'none' });
+        back: returning ? 'yes' : 'no', about: aboutShown ? 'shown' : 'none', trial: trialParam() });
       rafId = requestAnimationFrame(tick);
     }).catch(function (err) {
       setBusy(false);
@@ -581,6 +809,7 @@
     end = end || 'pause';
     reportSession(end);
     clearInterval(milestoneTimer); milestoneTimer = 0;
+    trialTick();   // free time: the seconds up to this pause
     running = false;
     sheetClosed = false; panelWhileRunning = false;
     panelBy = 'pause';   // panel-open {by}: the panel shows itself after a pause
@@ -596,6 +825,7 @@
     showState(1);
     setIndicator(reducedMotion ? STEP_POS[1] : 0);
     if (reason) setMessage(reason, 'error'); else setMessage('');
+    trialOnStop(end);
   }
 
   /* ---------- tool-session: once per running session, bucketed minutes ---------- */
@@ -884,6 +1114,8 @@
     topRight.appendChild(styleBtn);
     stage.appendChild(fsBtn);
     stage.appendChild(topRight);
+    trialRight = topRight;
+    buildTrialLine();   // free time: the countdown line between Fullscreen and this row
     buildTimerSheet();
 
     panel = el('div', 'nm-panel');
@@ -910,6 +1142,7 @@
       micRow.appendChild(lab);
     }
     applyPanel();
+    updateTrialLine();
   }
 
   // Panel = paused state only (after the first start; CSS slides it out via .is-panel-open).
@@ -965,6 +1198,12 @@
     sceneGrid = el('div', 'nm-grid'); sceneGrid.setAttribute('role', 'group'); sceneGrid.setAttribute('aria-label', 'Background');
     fillGrid(sceneGrid, 'scene', SCENES);
     panel.appendChild(sceneGrid);
+    // free time: what the clock marks on the paid thumbs mean, and the time left (filled by updateTrialLine)
+    trialCap = el('p', 'nm-trial-cap'); trialCap.hidden = true;
+    trialCap.appendChild(el('span', 'nm-trial-cap-ico', ICON.clock));
+    trialCapText = el('span', '');
+    trialCap.appendChild(trialCapText);
+    panel.appendChild(trialCap);
     // legend only without the unlock UI (interest mode); with it the Unlock button below says it all (removed 2026-11-03)
     if (!unlockActive()) {
       legend = el('p', 'nm-legend', '\uD83D\uDD12 = locked \u2014 tap one to tell us you\u2019re interested');
@@ -1264,28 +1503,39 @@
     });
     return out;
   }
+  function warmFiles(list) { list.forEach(function (u) { var im = new Image(); im.decoding = 'async'; im.onload = im.onerror = function () { var i = warmKeep.indexOf(im); if (i >= 0) warmKeep.splice(i, 1); }; warmKeep.push(im); im.src = u; }); }
+  // the files of one item's row in the dialog (itemStates): free time, shortly before its end
+  function itemWarmFiles(itemId) {
+    var m = /^(char|scene)-([a-z]+)$/.exec(itemId || ''), out = [], n, k;
+    if (!m) return out;
+    var chr = m[1] === 'char' ? findItem(CHARACTERS, m[2]) : CHARACTERS[0], scene = m[1] === 'scene' ? findItem(SCENES, m[2]) : firstPaid(SCENES);
+    for (n = 1; n <= 3; n++) { k = fileKey(scene, n); out.push(ASSETS + 'scene/' + k + (JPEG_FIRST[k] ? '.jpg' : '.webp')); out.push(ASSETS + 'char/' + fileKey(chr, n) + '-500.webp'); }
+    return out;
+  }
   function warmOffer() {
-    if (warmAsked || !unlockActive() || isUnlocked()) return;
+    if (warmAsked || !unlockActive() || canUsePaid()) return;   // nothing is locked with a key or during the free time
     warmAsked = true;
     var c = navigator.connection;
     if (c && c.saveData) return;
-    var go = function () { offerWarmFiles().forEach(function (u) { var im = new Image(); im.decoding = 'async'; im.onload = im.onerror = function () { var i = warmKeep.indexOf(im); if (i >= 0) warmKeep.splice(i, 1); }; warmKeep.push(im); im.src = u; }); };
+    var go = function () { warmFiles(offerWarmFiles()); };
     if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 300);
   }
   function fillGrid(grid, kind, items) {
-    var unlocked = isUnlocked();
+    var open = canUsePaid(), trial = open && !isUnlocked();   // trial: free time (states 1 and 2) — selectable, clock mark
     items.forEach(function (item) {
-      var locked = !item.free && !unlocked;
+      var locked = !item.free && !open;
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'nm-thumb' + (locked ? ' is-locked' : '');
       var selected = (kind === 'char' ? current.character : current.scene) === item.id;
       b.setAttribute('aria-pressed', selected ? 'true' : 'false');
-      b.setAttribute('aria-label', item.name + (locked ? ' (locked)' : ''));
+      b.setAttribute('aria-label', item.name + (locked ? ' (locked)' : (trial && !item.free ? ' (free to try)' : '')));
       b.setAttribute('data-item', kind + '-' + item.id);
       b.appendChild(thumbPicture(kind, item));
       if (locked) b.appendChild(el('span', 'nm-lock', ICON.lock));
+      else if (trial && !item.free) b.appendChild(el('span', 'nm-lock nm-clock', ICON.clock));
       b.addEventListener('click', function () {
+        if (!locked && !item.free && !canUsePaid()) { refreshGrids(); proClick(kind + '-' + item.id); return; }   // the free time ran out since this grid was built
         if (locked) {   // never becomes "selected": brief white focus flash, then the unlock / interest card
           proClick(kind + '-' + item.id);
           b.classList.add('is-flash');
@@ -1307,6 +1557,7 @@
     if (sceneGrid) { sceneGrid.innerHTML = ''; fillGrid(sceneGrid, 'scene', SCENES); }
     if (legend) legend.hidden = isUnlocked();
     if (isUnlocked()) dropStyleFaces();   // the faces go with the lock badges
+    updateTrialLine();
   }
 
   /* ---------- locked tap → counted + the unlock dialog (or, without the unlock UI, the inline interest card) ---------- */
@@ -1332,6 +1583,7 @@
     root: root, signal: signal, el: el, button: button, lsGet: lsGet, lsSet: lsSet, lsDel: lsDel,
     isTestMode: isTestMode, reducedMotion: reducedMotion,
     freeUntil: FREE_UNTIL, freeWindow: freeWindow,
+    trialMs: TRIAL_MS,                                    // length of the free time (tool-test.html dev buttons)
     mount: function () { return { line: unlockLine, card: interestCard, sticky: unlockSticky, scroller: panelBody }; },   // panel line, fallback card slot, sticky CTA slot, the panel's scroll area (IntersectionObserver root)
     itemStates: itemStates,                               // the offer dialog's row: 3 tiles, quiet → loud (tapped character, or the cat on the tapped background)
     offerWarmFiles: offerWarmFiles,                       // what the first panel open fetches ahead for that row (tests)
@@ -1748,6 +2000,7 @@
   measureAbove();
   root.classList.add('is-ready');
   reportVisit();
+  if (trialOn() && trialLeftMs() <= 0) trialEndOnce('load');   // free time used up before its pause happened (page closed while running): counted once
   lsDel(LS_FEEDBACK);   // the feedback thumbs line was removed 2026-11-24: its old note is not kept
   scheduleAbout();
   watchProCard();

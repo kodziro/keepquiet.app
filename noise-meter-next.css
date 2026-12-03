@@ -106,6 +106,33 @@
 .nm-tinput::-webkit-outer-spin-button,.nm-tinput::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .nm-tinput::placeholder{color:rgba(255,255,255,.5)}
 .nm-thint{margin:8px 0 0;font:600 .8rem/1.4 var(--nm-font);opacity:.7}
+/* free time (2026-12-03): the countdown line in the top row, between Fullscreen and Timer + Style — same height and dark pill as
+   those buttons, only its button in the unlock blue; no animation. noise-meter.js picks the widest form that fits:
+   full text → .is-short (clock, time, "Unlock") → .is-mini (clock, time) and sets left. Same size in fullscreen. */
+.nm-trial{position:absolute;top:18px;left:50%;z-index:5;display:flex;align-items:center;gap:10px;box-sizing:border-box;width:max-content;height:44px;padding:0 5px 0 16px;border-radius:999px;
+  background:rgba(0,0,0,.45);color:#fff;font:700 .92rem var(--nm-font);white-space:nowrap;text-shadow:none}
+.nm-trial[hidden]{display:none}
+.nm-trial-text{display:flex;align-items:center;gap:6px}
+.nm-trial-count{white-space:pre}
+.nm-trial-time{font-variant-numeric:tabular-nums}
+.nm-trial-ico{display:none;flex:none}
+.nm-trial-ico svg,.nm-trial-cap svg{display:block;width:17px;height:17px}
+.nm-trial-btn{position:relative;flex:none;height:34px;padding:0 14px;border:0;border-radius:999px;background:var(--nm-unlock);color:var(--nm-unlock-ink);font:700 .88rem var(--nm-font);white-space:nowrap;cursor:pointer}
+.nm-trial-btn::after{content:"";position:absolute;inset:-5px -4px}   /* 44 px hit area */
+.nm-trial-btn:hover{background:var(--nm-unlock-hover)}
+.nm-trial-short,.nm-trial-end{display:none}
+.nm-trial.is-over .nm-trial-count{display:none}
+.nm-trial.is-over .nm-trial-end{display:inline}
+.nm-trial.is-short .nm-trial-long,.nm-trial.is-mini .nm-trial-long{display:none}
+.nm-trial.is-short .nm-trial-short,.nm-trial.is-mini .nm-trial-short{display:inline}
+.nm-trial.is-short .nm-trial-ico,.nm-trial.is-mini .nm-trial-ico{display:block}
+.nm-trial.is-short,.nm-trial.is-mini{gap:8px;padding-left:12px}
+.nm-trial.is-mini{padding-right:14px}
+.nm-trial.is-mini .nm-trial-btn{display:none}
+@media (max-width:560px){.nm-trial{top:14px}}
+/* panel caption under the grids: what the clock marks mean + the time left */
+.nm-trial-cap{display:flex;align-items:center;gap:6px;margin:10px 0 0;font:600 .85rem/1.3 var(--nm-font);color:#fff}
+.nm-trial-cap[hidden]{display:none}
 /* pill — mobile first: full width with the pause bar's 5 % margins; ≥ 700 px a compact centred card (below) */
 .nm-tpill{position:absolute;top:72px;left:5%;right:5%;z-index:5;display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 8px 8px 14px;
   border-radius:16px;background:rgba(255,255,255,.85);color:#1E5A45;font-family:var(--nm-font);box-shadow:0 4px 16px rgba(0,0,0,.12)}

@@ -7,7 +7,7 @@
 <title>Noise meter – test page (not public)</title>
 <link rel="icon" href="assets/icon-64.png" type="image/png" sizes="64x64">
 <link rel="stylesheet" href="styles.css?v=20261123a">
-<link rel="stylesheet" href="noise-meter-next.css?v=20261124a">
+<link rel="stylesheet" href="noise-meter-next.css?v=20261203a">
 <style>
   body{background:#fff}
   .t-wrap{max-width:1080px;margin:0 auto;padding:16px 20px 60px}
@@ -34,7 +34,7 @@ if(k&&k.length<=40)o.k=k;if(src==='mail')o.src='mail';window.__kqUnlock=o;
 p.delete('unlock');p.delete('k');p.delete('src');var q=p.toString();history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}catch(e){}})();
 </script>
 <script defer src="https://cdn.telemetrydeck.com/websdk/telemetrydeck.min.js" data-app-id="43A2ECAF-E4DA-4440-B847-7A1FCE01600C"></script>
-<script type="module" src="noise-meter-next.js?v=20261127a"></script>
+<script type="module" src="noise-meter-next.js?v=20261203e"></script>
 </head>
 <body data-td-test="1" data-td-page="tool-test" data-kq-unlock-gate>
 
@@ -96,6 +96,13 @@ p.delete('unlock');p.delete('k');p.delete('src');var q=p.toString();history.repl
     <p data-kq-interest-thanks hidden style="margin-top:10px;font-weight:700">Thanks — counted!</p>
   </div>
 
+  <p class="t-trial" id="t-trial" hidden style="margin-top:24px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.9rem">
+    <strong>Free time (dev):</strong>
+    <button class="btn small ghost" type="button" data-t-trial="30">set free time left to 0:30</button>
+    <button class="btn small ghost" type="button" data-t-trial="reset">reset free time</button>
+    <button class="btn small ghost" type="button" data-t-trial="used">free time used up</button>
+    <span id="t-trial-now"></span>
+  </p>
   <div class="t-log" id="t-log" aria-live="polite"></div>
   <p class="t-ver" id="t-ver" hidden></p>
 </div>
@@ -114,6 +121,28 @@ p.delete('unlock');p.delete('k');p.delete('src');var q=p.toString();history.repl
   line('ua ' + navigator.userAgent);
   line('secure ' + window.isSecureContext + ' · getUserMedia ' + !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) +
        ' · wakeLock ' + ('wakeLock' in navigator) + ' · fullscreen ' + !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen));
+  // Dev mode only (kq-dev): free-time test buttons. They write kq-trial / kq-trial-end and send the page a "storage" event, the
+  // same thing the tool gets when another tab changes the counter. Use them while the meter is paused.
+  try {
+    if (localStorage.getItem('kq-dev') === '1') {
+      const row = document.getElementById('t-trial'), now = document.getElementById('t-trial-now');
+      const total = () => (window.__kqTool && window.__kqTool.trialMs) || 20 * 60000;
+      const show = () => {
+        const used = parseFloat(localStorage.getItem('kq-trial')) || 0, left = Math.max(0, total() - used) / 1000;
+        now.textContent = 'left ' + Math.floor(left / 60) + ':' + ('0' + Math.floor(left % 60)).slice(-2) + ' · kq-trial-end ' + (localStorage.getItem('kq-trial-end') || '–');
+      };
+      row.hidden = false; row.style.display = 'flex';
+      row.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-t-trial]'); if (!b) return;
+        const how = b.getAttribute('data-t-trial');
+        localStorage.setItem('kq-trial', String(how === 'reset' ? 0 : how === 'used' ? total() : total() - 30000));
+        localStorage.setItem('kq-trial-end', how === 'used' ? '1' : '0');
+        window.dispatchEvent(new StorageEvent('storage', { key: 'kq-trial' }));
+        line('dev: free time → ' + how); show();
+      });
+      show(); setInterval(show, 1000);
+    }
+  } catch (e) {}
   // Dev mode only (kq-dev): which -next files this page runs, so an old upload is easy to spot (UNLOCK-PLAN § 5.4 point 7).
   // js and css: the ?v= of this page's own tags. unlock: the ?v= of the import made by the loaded noise-meter-next.js (UNLOCK_V).
   try {

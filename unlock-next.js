@@ -36,7 +36,7 @@
   Restore row: input with "@" → POST /magic (email path, Step 5b), otherwise POST /restore.
   Contract: worker/README.md § 2 (endpoints, error codes), § 7 (key format), § 8 (browser side),
   § 9 (mock mode — implemented literally below). UI states: UNLOCK-PLAN.md § 3.4 / § 3.4a.
-  Signals (§ 3.5): unlock-click {from: panel|card|thumb — where the pressed Unlock button sits, or
+  Signals (§ 3.5): unlock-click {from: panel|card|thumb|trial|trial-end — where the pressed Unlock button sits, or
   the opener of the dialog it sits in}, unlock-success {via; + from when via is checkout}, unlock-cancel {from},
   unlock-fail {reason}, unlock-restore-attempt {via}, dialog-open {from: thumb|restore|manage — the visitor
   opened the dialog (or its fallback card); never sent when it opens by itself: Stripe return, ?k= result, checkout
@@ -60,6 +60,9 @@ const STRINGS = {
   // offer (state A): panel button + caption, the locked-thumb dialog (conversion round 2026-11-03)
   offerTitle: '7 more friends, 4 more places',   // what the unlock adds, as the title (2026-11-23); the button below carries "Unlock all 8 characters + 5 backgrounds"
   offerBenefit: 'All 8 characters and 5 backgrounds — each one reacts to the noise level.',
+  trialEndTitle: 'Your free trial has ended',   // the dialog at the end of the free time (noise-meter.js: first pause after 0:00)
+  trialEndLead: 'Unlock to use all 8 characters and 5 backgrounds again. The free meter keeps working.',
+  trialUnlock: 'Unlock all — {price} one-time',   // the button on the free-time countdown line (noise-meter.js .nm-trial)
   restoreTitle: 'Restore your unlock',   // the dialog opened by a Restore link or a ?k= result: no offer in it
   offerFine: 'Charged by Link (Stripe). Plus tax where applicable; the exact total is shown before you pay. Web version only — the iOS app is sold separately.',   // short small print (2026-11-23); the long form lives in the pricing section
   legalTerms: 'Terms',      // → terms.html, new tab (end of the small print, 2026-11-06)
@@ -153,7 +156,7 @@ const UNLOCK_API = resolveApi(window.__kqUnlockApi || 'https://api.keepquiet.app
 
 const LS_LICENSE = 'kq-license', LS_DEVICE = 'kq-device', LS_MOCK = 'kq-mock';
 const SS_FROM = 'kq-unlock-from', SS_TEST_RETURN = 'kq-test-return';   // sessionStorage, across the Stripe redirect only
-const FROM_VALUES = ['panel', 'card', 'thumb'];   // unlock-click {from}; anything else is sent as "unknown"
+const FROM_VALUES = ['panel', 'card', 'thumb', 'trial', 'trial-end'];   // unlock-click {from}; anything else is sent as "unknown". trial = the countdown line of the free trial, trial-end = its end dialog
 function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
 function ssTake(k) { let v = null; try { v = sessionStorage.getItem(k); sessionStorage.removeItem(k); } catch (e) {} return v; }
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -422,7 +425,10 @@ export default function init(api) {
   // item: only for how = "thumb" — the tapped locked item, checked against the tool's fixed list
   function userOpen(how, from, focusRestore, item) {
     signal('dialog-open', { from: how });
-    if (how === 'thumb') state.item = cleanItem(item);   // kept until the next thumb open: the fallback card's button stays from "thumb"
+    const wasEnd = !!state.trialEnd;
+    state.trialEnd = how === 'trial-end';   // the end of the free time: own title and lead, the row of the item last on the meter
+    if (!DIALOG_OK && wasEnd !== state.trialEnd) render();   // the fallback card is not rebuilt on open: its title follows here
+    if (how === 'thumb' || how === 'trial-end') state.item = cleanItem(item);   // kept until the next thumb open: the fallback card's button stays from "thumb"
     state.openHow = DIALOG_OK ? how : null;   // the fallback card has no close moment
     state.openAt = Date.now();
     openDialog(from, focusRestore);
@@ -455,6 +461,7 @@ export default function init(api) {
       signal('dialog-close', body);
       state.openHow = null;
     }
+    state.trialEnd = false;
     state.restoreOpen = false;   // the next locked-thumb open shows the collapsed "Already unlocked? Restore" link
     const wasThanks = state.justBought || !!state.preview;
     state.justBought = false; state.preview = null;   // the next open (Manage) is the plain view
@@ -549,16 +556,16 @@ export default function init(api) {
   // has no restore mode of its own, so it always shows the offer with the restore band open.
   function renderOffer(host, variant) {
     const dlgView = variant === 'dialog';
-    if (dlgView && state.restoreOpen && state.openHow !== 'thumb') {   // opened to restore (a Restore link, a ?k= result): no offer, the field first
+    if (dlgView && state.restoreOpen && state.openHow !== 'thumb' && state.openHow !== 'trial-end') {   // opened to restore (a Restore link, a ?k= result): no offer, the field first
       host.appendChild(title(variant, S.restoreTitle));
       host.appendChild(msgLine(variant, 'main'));
       renderRestore(host, variant, S.restoreLabelOnly);
       host.appendChild(lineWithMail('kq-quiet', S.questions));
       return;
     }
-    host.appendChild(title(variant, S.offerTitle));
-    host.appendChild(p(dark(variant) ? '' : 'kq-lead', S.offerBenefit));
-    if (dlgView && state.openHow === 'thumb' && api.itemStates) {   // 3 small scenes, quiet → loud: the tapped character on the first paid background, or the cat on the tapped background
+    host.appendChild(title(variant, state.trialEnd ? S.trialEndTitle : S.offerTitle));
+    host.appendChild(p(dark(variant) ? '' : 'kq-lead', state.trialEnd ? S.trialEndLead : S.offerBenefit));
+    if (dlgView && (state.openHow === 'thumb' || state.openHow === 'trial-end') && api.itemStates) {   // 3 small scenes, quiet → loud: the tapped character on the first paid background, or the cat on the tapped background
       const states = api.itemStates(state.item);
       if (states) host.appendChild(states);
     }
@@ -976,6 +983,11 @@ export default function init(api) {
 
   return {
     show(from, item) { userOpen('thumb', from || 'thumb', false, item); },   // locked thumb tapped (item = "char-<id>" / "scene-<id>")
+    // free time (noise-meter.js): the dialog at its end — the one dialog that opens by itself and is still counted
+    // (dialog-open / dialog-close {from:"trial-end"}); its button is unlock-click {from:"trial-end"}
+    showTrialEnd(item) { userOpen('trial-end', 'trial-end', false, item); },
+    trialCheckout() { checkout('trial'); },                            // the countdown line's button
+    trialLabel: fill(S.trialUnlock),   // text of the countdown line's button
     panelClosed() {
       const thanks = !DIALOG_OK && state.justBought;   // fallback card: the purchase view ends with the panel
       if (thanks) state.justBought = false;

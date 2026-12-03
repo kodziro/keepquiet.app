@@ -10,11 +10,11 @@ The free online noise meter on the homepage works on Chromebook, Windows, Mac an
 - Privacy: Audio never leaves your device — sound is analysed in the browser, nothing is recorded, stored or sent. Page views and clicks are counted anonymously (TelemetryDeck, no cookies), never sound.
 - Works in the browser on Chromebook, Windows, Mac and iPad (needs a microphone and a current browser: Chrome, Edge, Safari or Firefox).
 - Quiet-time timer (free): presets from 1 to 30 minutes or a custom length from 1 to 90 minutes. It counts only while the meter runs; at 0:00 the meter pauses itself and the timer turns red, with no sound.
-- Free set = 1 character (cat, 3 states) + 1 scene (city: park → street → airport). An optional one-time unlock adds all 8 characters and 5 backgrounds (see below).
+- Free set = 1 character (cat, 3 states) + 1 background (city: park → street → airport). All 8 characters and 5 backgrounds are free to try once per browser, for 20 minutes in total; the time counts only while the meter runs with one of the 7 other characters or 4 other backgrounds. After that, the 7 other characters and 4 other backgrounds are part of the optional one-time unlock (see below); the free meter keeps working without it.
 - No decibel numbers: loudness is shown as character, scene colour and a green-to-red dial or bar.
 ## One-time unlock for the online noise meter (https://keepquiet.app/#pricing)
 
-- What: all 8 characters and all 5 backgrounds of the online noise meter, each reacting to the noise level in 3 steps. Everything in the free meter stays free.
+- What: all 8 characters and all 5 backgrounds of the online noise meter, each reacting to the noise level in 3 steps. You can try the full set free, once, for 20 minutes in total before you buy. Everything in the free meter stays free.
 - Price: $19.99 one-time, plus tax where applicable; prices in US dollars; no subscription, no renewal.
 - Web version only: the Noise Meter – Keep Quiet app for iPhone, iPad and Mac is sold separately in the App Store.
 - No account: Stripe asks for an email at checkout for the receipt; the license key is shown after payment and sent by email.
