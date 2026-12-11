@@ -35,7 +35,7 @@ if(k&&k.length<=40)o.k=k;if(src==='mail')o.src='mail';window.__kqUnlock=o;
 p.delete('unlock');p.delete('k');p.delete('src');var q=p.toString();history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}catch(e){}})();
 </script>
 <script defer src="https://cdn.telemetrydeck.com/websdk/telemetrydeck.min.js" data-app-id="43A2ECAF-E4DA-4440-B847-7A1FCE01600C"></script>
-<script type="module" src="noise-meter-next.js?v=20261203e"></script>
+<script type="module" src="noise-meter-next.js?v=20261211a"></script>
 </head>
 <body data-td-test="1" data-td-page="tool-test" data-kq-unlock-gate>
 
@@ -102,6 +102,7 @@ p.delete('unlock');p.delete('k');p.delete('src');var q=p.toString();history.repl
     <button class="btn small ghost" type="button" data-t-trial="30">set free time left to 0:30</button>
     <button class="btn small ghost" type="button" data-t-trial="reset">reset free time</button>
     <button class="btn small ghost" type="button" data-t-trial="used">free time used up</button>
+    <button class="btn small ghost" type="button" data-t-trial="late">used up, offer not seen yet</button>
     <span id="t-trial-now"></span>
   </p>
   <div class="t-log" id="t-log" aria-live="polite"></div>
@@ -136,8 +137,8 @@ p.delete('unlock');p.delete('k');p.delete('src');var q=p.toString();history.repl
       row.addEventListener('click', (e) => {
         const b = e.target.closest('[data-t-trial]'); if (!b) return;
         const how = b.getAttribute('data-t-trial');
-        localStorage.setItem('kq-trial', String(how === 'reset' ? 0 : how === 'used' ? total() : total() - 30000));
-        localStorage.setItem('kq-trial-end', how === 'used' ? '1' : '0');
+        localStorage.setItem('kq-trial', String(how === 'reset' ? 0 : (how === 'used' || how === 'late') ? total() : total() - 30000));
+        localStorage.setItem('kq-trial-end', how === 'used' ? '1' : how === 'late' ? 'late' : '0');
         window.dispatchEvent(new StorageEvent('storage', { key: 'kq-trial' }));
         line('dev: free time → ' + how); show();
       });

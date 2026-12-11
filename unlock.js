@@ -36,7 +36,7 @@
   Restore row: input with "@" → POST /magic (email path, Step 5b), otherwise POST /restore.
   Contract: worker/README.md § 2 (endpoints, error codes), § 7 (key format), § 8 (browser side),
   § 9 (mock mode — implemented literally below). UI states: UNLOCK-PLAN.md § 3.4 / § 3.4a.
-  Signals (§ 3.5): unlock-click {from: panel|card|thumb|trial|trial-end — where the pressed Unlock button sits, or
+  Signals (§ 3.5): unlock-click {from: panel|card|thumb|trial|trial-end|trial-late — where the pressed Unlock button sits, or
   the opener of the dialog it sits in}, unlock-success {via; + from when via is checkout}, unlock-cancel {from},
   unlock-fail {reason}, unlock-restore-attempt {via}, dialog-open {from: thumb|restore|manage — the visitor
   opened the dialog (or its fallback card); never sent when it opens by itself: Stripe return, ?k= result, checkout
@@ -156,7 +156,8 @@ const UNLOCK_API = resolveApi(window.__kqUnlockApi || 'https://api.keepquiet.app
 
 const LS_LICENSE = 'kq-license', LS_DEVICE = 'kq-device', LS_MOCK = 'kq-mock';
 const SS_FROM = 'kq-unlock-from', SS_TEST_RETURN = 'kq-test-return';   // sessionStorage, across the Stripe redirect only
-const FROM_VALUES = ['panel', 'card', 'thumb', 'trial', 'trial-end'];   // unlock-click {from}; anything else is sent as "unknown". trial = the countdown line of the free trial, trial-end = its end dialog
+const FROM_VALUES = ['panel', 'card', 'thumb', 'trial', 'trial-end', 'trial-late'];   // unlock-click {from}; anything else is sent as "unknown". trial = the countdown line of the free trial, trial-end = its end dialog, trial-late = the same dialog at the first pause of a later visit
+const isEndHow = (how) => how === 'trial-end' || how === 'trial-late';
 function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
 function ssTake(k) { let v = null; try { v = sessionStorage.getItem(k); sessionStorage.removeItem(k); } catch (e) {} return v; }
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -426,9 +427,9 @@ export default function init(api) {
   function userOpen(how, from, focusRestore, item) {
     signal('dialog-open', { from: how });
     const wasEnd = !!state.trialEnd;
-    state.trialEnd = how === 'trial-end';   // the end of the free time: own title and lead, the row of the item last on the meter
+    state.trialEnd = isEndHow(how);   // the end of the free time: own title and lead, the row of the item last on the meter
     if (!DIALOG_OK && wasEnd !== state.trialEnd) render();   // the fallback card is not rebuilt on open: its title follows here
-    if (how === 'thumb' || how === 'trial-end') state.item = cleanItem(item);   // kept until the next thumb open: the fallback card's button stays from "thumb"
+    if (how === 'thumb' || isEndHow(how)) state.item = cleanItem(item);   // kept until the next thumb open: the fallback card's button stays from "thumb"
     state.openHow = DIALOG_OK ? how : null;   // the fallback card has no close moment
     state.openAt = Date.now();
     openDialog(from, focusRestore);
@@ -556,7 +557,7 @@ export default function init(api) {
   // has no restore mode of its own, so it always shows the offer with the restore band open.
   function renderOffer(host, variant) {
     const dlgView = variant === 'dialog';
-    if (dlgView && state.restoreOpen && state.openHow !== 'thumb' && state.openHow !== 'trial-end') {   // opened to restore (a Restore link, a ?k= result): no offer, the field first
+    if (dlgView && state.restoreOpen && state.openHow !== 'thumb' && !isEndHow(state.openHow)) {   // opened to restore (a Restore link, a ?k= result): no offer, the field first
       host.appendChild(title(variant, S.restoreTitle));
       host.appendChild(msgLine(variant, 'main'));
       renderRestore(host, variant, S.restoreLabelOnly);
@@ -565,7 +566,7 @@ export default function init(api) {
     }
     host.appendChild(title(variant, state.trialEnd ? S.trialEndTitle : S.offerTitle));
     host.appendChild(p(dark(variant) ? '' : 'kq-lead', state.trialEnd ? S.trialEndLead : S.offerBenefit));
-    if (dlgView && (state.openHow === 'thumb' || state.openHow === 'trial-end') && api.itemStates) {   // 3 small scenes, quiet → loud: the tapped character on the first paid background, or the cat on the tapped background
+    if (dlgView && (state.openHow === 'thumb' || isEndHow(state.openHow)) && api.itemStates) {   // 3 small scenes, quiet → loud: the tapped character on the first paid background, or the cat on the tapped background
       const states = api.itemStates(state.item);
       if (states) host.appendChild(states);
     }
@@ -986,6 +987,9 @@ export default function init(api) {
     // free time (noise-meter.js): the dialog at its end — the one dialog that opens by itself and is still counted
     // (dialog-open / dialog-close {from:"trial-end"}); its button is unlock-click {from:"trial-end"}
     showTrialEnd(item) { userOpen('trial-end', 'trial-end', false, item); },
+    // the same dialog for a browser whose end was counted without it (page closed while the meter ran): the first pause
+    // of a later session; counted apart as {from:"trial-late"}
+    showTrialLate(item) { userOpen('trial-late', 'trial-late', false, item); },
     trialCheckout() { checkout('trial'); },                            // the countdown line's button
     trialLabel: fill(S.trialUnlock),   // text of the countdown line's button
     panelClosed() {

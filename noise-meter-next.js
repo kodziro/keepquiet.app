@@ -138,7 +138,8 @@
   the lifetime of that browser. Three states: (1) free time left — every thumb can be selected, the paid ones carry
   a clock mark, no pro-click, no offer; (2) the time reached 0:00 while the meter runs with a paid item — nothing
   changes until the next pause; (3) used up — today's locks. It counts only while the meter runs with a paid
-  character or a paid scene. localStorage kq-trial = milliseconds used, kq-trial-end = "1" once the end happened.
+  character or a paid scene. localStorage kq-trial = milliseconds used, kq-trial-end = "1" once the end happened
+  (or "late": the end was counted at a page load, its offer is still to come at the next pause — trialLateDialog).
   Not where the unlock UI is off, not with a key, not inside a FREE_UNTIL window. isUnlocked() does NOT include the
   free time (price card, panel line and unlock.js keep offering the unlock); canUsePaid() does.
 */
@@ -165,7 +166,7 @@
   var TRIAL_MINUTES = 20;            // free time with the full set for a browser without a key (minutes of use); change it here only
   var TIMER_PRESETS = [1, 2, 3, 5, 10, 15, 20, 30], TIMER_MAX_MIN = 90, TIMER_DEFAULT = 300;   // minutes / seconds
   var FREE_UNTIL = '';               // e.g. '2026-12-31': all characters and backgrounds free until then (UNLOCK-PLAN § 2.11); '' = off
-  var UNLOCK_V = '20261203c';        // ?v= of unlock.js — bump with every change to unlock.js
+  var UNLOCK_V = '20261211a';        // ?v= of unlock.js — bump with every change to unlock.js
   var STYLE_FACES = true;            // three faces of locked characters in the Style pill for visitors without a key; false = the 🎨 for everyone (one deploy switches it off)
 
   // Names are used ONLY in alt / aria-label text, never as visible labels.
@@ -282,13 +283,18 @@
     }
     updateTrialLine();
   }
-  // trial-end {how: "pause" | "load"}: once per browser (kq-trial-end). true = this call was the one that counted
+  // trial-end {how: "pause" | "load"}: once per browser (kq-trial-end). true = this call was the one that counted.
+  // Stored: "1" = counted and nothing more to show; "late" = counted without its dialog (how "load"), the offer
+  // comes at the first pause after that (trialLateDialog). Anything else ("0", nothing) = not ended.
+  function trialEnded() { var v = lsGet(LS_TRIAL_END); return v === '1' || v === 'late'; }
   function trialEndOnce(how) {
-    if (lsGet(LS_TRIAL_END) === '1') return false;
-    lsSet(LS_TRIAL_END, '1');
+    if (trialEnded()) return false;
+    lsSet(LS_TRIAL_END, how === 'load' ? 'late' : '1');
     signal('trial-end', { how: how });
     return true;
   }
+  var trialUrlLoad = !!window.__kqUnlock;   // a ?unlock= / ?k= page load; read here because unlock.js clears the object once it has handled it
+  var trialLateItem = null, trialLateWait = false;   // the item of a "load" end this page still knows (other tab, back/forward cache); else the first paid character
   function trialToFree() {   // back to the free set: cat + city on the meter, locks on the thumbs
     selectItem('char', CHARACTERS[0].id); selectItem('scene', SCENES[0].id);
     trialGrace = false;   // (a switch while the meter runs with the time used up would read as state 2)
@@ -298,7 +304,8 @@
   // selected → the free set, state 3, no dialog (it counts as the "load" case)
   function trialOnStart() {
     trialGrace = false;
-    if (trialOn() && paidOn() && trialLeftMs() <= 0) { trialEndOnce('load'); trialToFree(); }
+    if (trialOn() && paidOn() && trialLeftMs() <= 0) { var it = trialItemNow(); if (trialEndOnce('load')) trialLateItem = it; trialToFree(); }
+    if (trialOn() && lsGet(LS_TRIAL_END) === 'late') warmOffer();   // the late offer comes at this session's pause: its pictures
     trialTick();
     clearInterval(trialTimer);
     trialTimer = setInterval(trialTick, 5000);
@@ -313,18 +320,48 @@
     if (!trialOn()) trialGrace = false;
     if (trialGrace && end !== 'leave') {
       trialGrace = false;
+      var owed = lsGet(LS_TRIAL_END) === 'late';   // another tab counted the end at its load while this one still ran: this pause shows the offer, with its own item
       var first = trialEndOnce('pause');
+      if (owed && end === 'checkout') lsSet(LS_TRIAL_END, '1');   // on the way to the checkout: nothing more to show
+      if (owed) trialLateItem = trialItem;   // if its dialog cannot open now, the late offer of a later pause keeps the item
       trialToFree();
       warmOffer();   // the locks are back: the offer dialog's pictures
-      if (first && end !== 'checkout') trialEndDialog();
-    }
+      if ((first || owed) && end !== 'checkout') trialEndDialog(owed);
+    } else if (end !== 'leave' && end !== 'checkout' && !trialUrlLoad && trialOn() && lsGet(LS_TRIAL_END) === 'late') trialLateDialog();   // not on a Stripe return / ?k= load: that load has its own dialog
     updateTrialLine();
+  }
+  // the late offer: the end was counted without a dialog (page closed while the meter ran, then a load) — the same end
+  // dialog once, at the first pause after that (unlock.js showTrialLate: dialog-open {from:"trial-late"}). "1" is written
+  // only when it really opens, and the value is read again right before (a second tab, a key that arrived). Not over a
+  // dialog that is already open (a timer end while the visitor types a key): it stays "late" for the next pause
+  function dialogOpenNow() { try { return !!document.querySelector('dialog[open]'); } catch (e) { return false; } }
+  function trialLateDialog() {
+    var item = trialLateItem || 'char-' + firstPaid(CHARACTERS).id;
+    var open = function () {
+      loadUnlock().then(function (ui) {
+        if (!ui || !ui.showTrialLate || !trialOn() || lsGet(LS_TRIAL_END) !== 'late' || dialogOpenNow()) return;
+        lsSet(LS_TRIAL_END, '1');
+        ui.showTrialLate(item);
+      });
+    };
+    if (!document.hidden) { open(); return; }
+    if (trialLateWait) return;
+    trialLateWait = true;
+    var onVis = function () { if (document.hidden) return; document.removeEventListener('visibilitychange', onVis); trialLateWait = false; open(); };
+    document.addEventListener('visibilitychange', onVis);
   }
   // the end dialog (unlock.js showTrialEnd: dialog-open {from:"trial-end"}); a pause in a hidden tab waits until the
   // tab is visible again
-  function trialEndDialog() {
+  // owed: the end was counted "late" by another tab — "1" is written when the dialog opens, and only one tab shows it
+  function trialEndDialog(owed) {
     var item = trialItem;
-    var open = function () { loadUnlock().then(function (ui) { if (ui && ui.showTrialEnd && !lsGet(LS_LICENSE)) ui.showTrialEnd(item); }); };
+    var open = function () {
+      loadUnlock().then(function (ui) {
+        if (!ui || !ui.showTrialEnd || lsGet(LS_LICENSE)) return;
+        if (owed) { if (lsGet(LS_TRIAL_END) !== 'late' || dialogOpenNow()) return; lsSet(LS_TRIAL_END, '1'); }
+        ui.showTrialEnd(item);
+      });
+    };
     if (!document.hidden) { open(); return; }
     var onVis = function () { if (document.hidden) return; document.removeEventListener('visibilitychange', onVis); open(); };
     document.addEventListener('visibilitychange', onVis);
@@ -348,7 +385,7 @@
   window.addEventListener('pageshow', function (e) {
     if (!e || !e.persisted || running) return;
     trialGrace = false;
-    if (trialOn() && trialLeftMs() <= 0) { trialEndOnce('load'); if (paidOn()) trialToFree(); else refreshGrids(); }
+    if (trialOn() && trialLeftMs() <= 0) { var it = trialItem || trialItemNow(); if (trialEndOnce('load')) trialLateItem = it; if (paidOn()) trialToFree(); else refreshGrids(); }
     updateTrialLine();
   });
   window.addEventListener('storage', function (e) {
