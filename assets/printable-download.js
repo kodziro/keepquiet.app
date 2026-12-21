@@ -1,7 +1,8 @@
 /*
   TelemetryDeck "printable-download" signal for keepquiet.app.
 
-  Loaded only by guides/attention-getters-for-classroom.html. It does not
+  Loaded only by the guides that offer a printable
+  (attention-getters-for-classroom.html, quiet-classroom-games.html). It does not
   touch appstore-click.js, which keeps sending its own signal on every page.
 
   One signal per click on a download link of a printable. Such a link carries
@@ -18,7 +19,7 @@
 (function () {
   var APP_ID = '43A2ECAF-E4DA-4440-B847-7A1FCE01600C';
   var SDK_URL = 'https://cdn.jsdelivr.net/npm/@telemetrydeck/sdk@2.0.4/dist/telemetrydeck.js';
-  var FILES = { 'attention-getters-cheat-sheet': 1 };
+  var FILES = { 'attention-getters-cheat-sheet': 1, 'silent-ball-rules': 1 };
   var td = null;
 
   function pageSlug() {
